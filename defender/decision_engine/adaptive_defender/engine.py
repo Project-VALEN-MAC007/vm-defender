@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import copy
+import ipaddress
 from datetime import datetime, timezone
 import os
 import sys
@@ -116,6 +117,9 @@ class DecisionEngine:
         self._web_reconciled = False
         # Adapter failures on one record, keyed by its position in eve.json.
         self._failures: dict[tuple[int, int], int] = {}
+        # Release requests already carried out (ids from the Dashboard's release file).
+        self.released_state_path = settings.checkpoint_path.with_name("released-requests.json")
+        self.released_ids = self._load_released_ids()
 
     @staticmethod
     def _retry(operation, attempts: int = 3):
@@ -185,6 +189,62 @@ class DecisionEngine:
             self.web_entries = previous
             raise
 
+    def _load_released_ids(self) -> list[str]:
+        try:
+            raw = json.loads(self.released_state_path.read_text(encoding="utf-8"))
+            return [str(item) for item in raw.get("done", [])][-500:]
+        except (OSError, ValueError, AttributeError):
+            return []
+
+    def _save_released_ids(self) -> None:
+        if self.settings.dry_run:
+            return
+        self.released_state_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.released_state_path.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"done": self.released_ids[-500:]}) + "\n", encoding="utf-8")
+        os.replace(temporary, self.released_state_path)
+
+    def release(self, address: str) -> dict:
+        """Stop redirecting an address: forget its risk and remove it from every redirect."""
+        address = str(ipaddress.ip_address(address))
+        self.risk.states.pop(address, None)
+        web = address in self.web_entries
+        if web:
+            self.web_entries.pop(address)
+            self._retry(lambda: self.nginx.update(self._active_web_profiles()))
+            self._save_web_entries()
+        commands = [self.nft.remove(name, address) for name in ("ssh_redirect", "telnet_redirect")]
+        return {"web_removed": web, "nft_commands": commands}
+
+    def process_releases(self) -> list[dict]:
+        path = self.settings.release_path
+        if path is None or not path.is_file():
+            return []
+        try:
+            requests = json.loads(path.read_text(encoding="utf-8")).get("requests", [])
+        except (OSError, ValueError, AttributeError):
+            return []
+        done: list[dict] = []
+        for request in requests if isinstance(requests, list) else []:
+            if not isinstance(request, dict):
+                continue
+            request_id = str(request.get("id") or "")
+            if not request_id or request_id in self.released_ids:
+                continue
+            payload = {"status": "released", "source_ip": request.get("ip"), "request_id": request_id,
+                       "requested_by": request.get("by"), "requested_at": request.get("at"),
+                       "timestamp": datetime.now(timezone.utc).isoformat(), "dry_run": self.settings.dry_run}
+            try:
+                payload.update(self.release(str(request.get("ip"))))
+            except Exception as exc:
+                payload.update(status="release_failed", detail=f"{type(exc).__name__}: {exc}"[:300])
+            self.released_ids.append(request_id)
+            self._audit(payload)
+            done.append(payload)
+        if done:
+            self._save_released_ids()
+        return done
+
     MAX_ADAPTER_ATTEMPTS = 3
 
     def _skip(self, pending, reason: str, detail: str) -> None:
@@ -232,6 +292,7 @@ class DecisionEngine:
             else:
                 self._threshold_error = None
         decisions: list[dict] = []
+        self.process_releases()
         self.reconcile_web_redirects()
         for pending in self.reader.pending_records():
             raw = pending.record

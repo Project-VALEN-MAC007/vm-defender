@@ -32,6 +32,9 @@ class Settings:
     # Optional file the Dashboard may write. When present it overrides the
     # thresholds in the main config, so /etc can stay read-only for the Dashboard.
     thresholds_path: Path | None = None
+    # Optional file the Dashboard writes to ask the engine to stop redirecting
+    # an address (release it back to the real service).
+    release_path: Path | None = None
 
 
 def _path(value: Any, field: str, base: Path) -> Path:
@@ -75,6 +78,13 @@ def load_settings(path: str | Path) -> Settings:
         override = load_thresholds_override(thresholds_path)
         if override is not None:
             thresholds = override
+    release_path = None
+    if raw.get("release_path") is not None:
+        release_path = _path(raw.get("release_path"), "release_path", base)
+    elif thresholds_path is not None:
+        release_path = thresholds_path.parent / "release.json"
+    else:
+        release_path = base / "release.json"
     scan_only = raw.get("scan_only_signatures", [2017616])
     if not isinstance(scan_only, list) or any(isinstance(sid, bool) or not isinstance(sid, int) or sid <= 0 for sid in scan_only):
         raise ValueError("scan_only_signatures must be a list of positive SIDs")
@@ -104,4 +114,5 @@ def load_settings(path: str | Path) -> Settings:
         config_path=config_path,
         scan_only_signatures=frozenset(scan_only),
         thresholds_path=thresholds_path,
+        release_path=release_path,
     )
