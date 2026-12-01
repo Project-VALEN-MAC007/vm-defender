@@ -104,4 +104,5 @@ def alert_transform(event: dict, path: Path) -> dict | None:
 
 
 def decision_transform(item: dict, _: Path) -> dict | None:
-    return None if item.get("status") == "error" else item
+    # Engine bookkeeping lines (errors, IP releases) are not decisions.
+    return None if item.get("status") in {"error", "released", "release_failed"} else item

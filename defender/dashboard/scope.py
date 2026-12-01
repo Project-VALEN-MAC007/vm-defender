@@ -195,6 +195,16 @@ class DashboardState:
             data.setdefault("notifications", {}).setdefault(username, {})[identifier] = action
             self.save(data)
 
+    def clear(self, username, known):
+        """Remove every current notification for this user (the log files are kept)."""
+        with self.lock:
+            data = self.load()
+            marks = data.setdefault("notifications", {}).setdefault(username, {})
+            for identifier in known:
+                marks[identifier] = "deleted"
+            self.save(data)
+        return len(known)
+
     def flush(self):
         with self.lock:
             data = self.load()
@@ -375,3 +385,97 @@ def threshold_config(path, payload=None):
             atomic_text(path, json.dumps(config, indent=2) + "\n")
         current = values
     return {key: current[key] for key in ("monitor", "redirect")}
+
+
+# ---------------------------------------------------------------------------
+# Releasing a redirected source IP
+#
+# The Dashboard never touches nginx or nftables itself. It appends a request to
+# the release file next to the thresholds file (writable by the Dashboard); the
+# Decision Engine reads it every cycle, removes the address from the nginx map
+# and the SSH/Telnet nft sets, forgets its risk score and logs a "released" line.
+
+RELEASE_KEEP = 200
+
+
+def release_path(engine_config_path):
+    if not engine_config_path or not engine_config_path.is_file():
+        raise ValueError("engine_config_missing")
+    config = json.loads(engine_config_path.read_text(encoding="utf-8"))
+    base = engine_config_path.parent
+    def resolve(value):
+        path = Path(value)
+        return path if path.is_absolute() else (base / path).resolve()
+    if config.get("release_path"):
+        return resolve(config["release_path"])
+    if config.get("thresholds_path"):
+        return resolve(config["thresholds_path"]).parent / "release.json"
+    return base / "release.json"
+
+
+def release_requests(engine_config_path):
+    try:
+        path = release_path(engine_config_path)
+        raw = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except (ValueError, OSError):
+        return []
+    items = raw.get("requests", []) if isinstance(raw, dict) else []
+    return [item for item in items if isinstance(item, dict) and item.get("ip")]
+
+
+_release_lock = threading.Lock()
+
+
+def request_release(engine_config_path, address, username):
+    import ipaddress
+    try:
+        address = str(ipaddress.ip_address(str(address or "").strip()))
+    except ValueError:
+        raise ValueError("invalid_ip")
+    path = release_path(engine_config_path)
+    request = {"id": secrets.token_hex(8), "ip": address, "by": username,
+               "at": datetime.now(timezone.utc).isoformat()}
+    with _release_lock:
+        items = release_requests(engine_config_path)
+        items.append(request)
+        atomic_text(path, json.dumps({"requests": items[-RELEASE_KEEP:]}, indent=2) + "\n")
+    return {"ok": True, "request": request}
+
+
+def active_redirects(decisions, releases, now=None):
+    """Source IPs whose latest redirect has not expired and was not released."""
+    now = now or datetime.now(timezone.utc)
+    released = {}
+    for item in releases:
+        at = stamp(item.get("at"))
+        if at and (item["ip"] not in released or at > released[item["ip"]]):
+            released[item["ip"]] = at
+    kinds = {"redirect_web": "web", "redirect_ssh": "ssh", "redirect_telnet": "telnet"}
+    found = {}
+    for row in decisions:
+        kind = kinds.get(str(row.get("action") or ""))
+        address = row.get("source_ip")
+        start, expiry = stamp(row.get("start_time")), stamp(row.get("expiry"))
+        if not kind or not address or not start or not expiry or expiry <= now:
+            continue
+        if address in released and released[address] >= start:
+            continue
+        entry = found.setdefault(address, {"source_ip": address, "kinds": set(), "risk_score": 0,
+                                           "since": start, "expiry": expiry, "last_rule": None})
+        entry["kinds"].add(kind)
+        entry["since"] = min(entry["since"], start)
+        if expiry >= entry["expiry"]:
+            entry["expiry"] = expiry
+            entry["last_rule"] = row.get("signature_id")
+        try:
+            entry["risk_score"] = max(entry["risk_score"], float(row.get("risk_score") or 0))
+        except (TypeError, ValueError):
+            pass
+    order = {"web": 0, "ssh": 1, "telnet": 2}
+    items = []
+    for entry in found.values():
+        items.append({**entry, "kinds": sorted(entry["kinds"], key=order.get),
+                      "since": entry["since"].isoformat(), "expiry": entry["expiry"].isoformat(),
+                      "seconds_left": max(0, int((entry["expiry"] - now).total_seconds()))})
+    items.sort(key=lambda item: item["since"], reverse=True)
+    return items

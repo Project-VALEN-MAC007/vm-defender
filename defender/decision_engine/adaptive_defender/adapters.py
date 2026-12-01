@@ -81,3 +81,15 @@ class NftSetAdapter:
         if not self.dry_run:
             subprocess.run(command, check=True, capture_output=True, text=True)
         return command
+
+    def remove(self, set_name: str, address: str) -> list[str]:
+        """Take an address out of a redirect set. Absent addresses are not an error."""
+        if set_name not in {"ssh_redirect", "telnet_redirect"}:
+            raise ValueError("unsupported nft set")
+        if ipaddress.ip_address(address).version == 6:
+            return []  # IPv6 is never added to these IPv4 sets
+        command = ["nft", "delete", "element", self.family, self.table, set_name, "{", address, "}"]
+        if not self.dry_run:
+            # nft exits non-zero when the element is not in the set; that is fine here.
+            subprocess.run(command, check=False, capture_output=True, text=True)
+        return command

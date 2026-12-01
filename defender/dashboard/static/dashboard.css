@@ -886,3 +886,26 @@ dialog code { color: var(--accent); word-break: break-all; }
   .jv-list { border-right: 0; border-bottom: 1px solid var(--line-soft); }
 }
 @media (max-width: 640px) { .jv-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Symmetric buttons: same height, same minimum width, centred label. */
+button.sym-btn, .button.sym-btn { min-width: 128px; justify-content: center; text-align: center; }
+button.small.sym-btn { min-width: 96px; }
+.pager { flex-wrap: nowrap; }
+.pager .pill { min-width: 96px; justify-content: center; }
+/* Row actions in the notification table: two equal columns. */
+.row-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; width: 224px; }
+.row-actions button { width: 100%; justify-content: center; }
+/* Redirected IPs on the overview. */
+.redirects-table th.col-actions, .redirects-table td.col-actions { text-align: right; width: 1%; white-space: nowrap; }
+.redirects-table .strong-ip { color: var(--text); font-weight: 600; }
+.kind-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.card-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; border-top: 1px dashed var(--line); flex-wrap: wrap; }
+.release-form { display: grid; grid-template-columns: minmax(220px, 320px) auto; gap: 8px; align-items: center; margin: 0; }
+.release-form input { height: 40px; }
+#redirects-error:empty { display: none; }
+#redirects-error { padding: 0 24px 16px; margin: 0; }
+@media (max-width: 720px) {
+  .card-foot { padding-inline: 16px; }
+  .release-form { grid-template-columns: 1fr; width: 100%; }
+  .release-form button, .card-foot > button { width: 100%; }
+}
