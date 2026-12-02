@@ -38,7 +38,7 @@ def main(argv=None) -> int:
     parser.add_argument("--decisions", help="Decision Engine decisions.jsonl (plan)")
     parser.add_argument("--eve", action="append", default=[], help="Suricata eve.json, repeatable (plan)")
     parser.add_argument("--web-log", action="append", default=[], help="synced rabbit-hole-web.jsonl (plan)")
-    parser.add_argument("--plan-log", help="append each Jev planning result here (plan)")
+    parser.add_argument("--plan-log", help="append each Jev planning result here (plan; default: the Dashboard's plan log)")
     parser.add_argument("--push-command", default="", help="run after the plan file changes (plan)")
     parser.add_argument("--once", action="store_true", help="plan one round and exit (plan)")
     args = parser.parse_args(argv)
@@ -55,7 +55,7 @@ def main(argv=None) -> int:
         from .planner import Planner, run_forever
         planner = Planner(config, args.decisions, args.eve, args.web_log,
                           Path(args.out) if args.out != "rabbit-hole-cowrie.zip" else None,
-                          args.push_command, log_path=Path(args.plan_log) if args.plan_log else None)
+                          args.push_command, log_path=Path(args.plan_log) if args.plan_log else config.plan_log_path)
         if args.once:
             print(json.dumps(planner.run_once(), ensure_ascii=False, default=str))
             return 0

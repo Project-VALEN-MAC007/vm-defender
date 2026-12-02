@@ -148,7 +148,7 @@ Rabbit Hole web log (sync จาก Honeypot) ─────┤
 ```
 
 - **Honeypot ไม่เรียก Jev เอง** (`honeypot.nft` ห้ามเครื่อง Honeypot เปิดการเชื่อมต่อออก) ผู้โจมตีจึงหน่วง decoy หรือเผาโควตา Jev ไม่ได้
-- planner อ่านสัญญาณตั้งแต่ตอนถูก redirect (เช่น sqlmap, ขอไฟล์ `.env`) แผนแรกจึงพร้อมก่อนผู้โจมตีเปิดเบาะแสถัดไป และปรับต่อเมื่อ log จาก Honeypot sync มา (ทุกนาทีตาม `trap-sync.sh`)
+- planner อ่านสัญญาณตั้งแต่ตอนถูก redirect (เช่น sqlmap, ขอไฟล์ `.env`) แผนแรกจึงพร้อมก่อนผู้โจมตีเปิดเบาะแสถัดไป และปรับต่อเมื่อ log จาก Honeypot sync มา (ทุก 5 วินาทีด้วย `trap-sync-logs.timer` ถ้าไม่ติดตั้ง timer จะช้าถึง 1 นาทีตามรอบ `trap-sync.sh` ปกติ)
 - state ที่ส่งให้ Jev **ไม่มี IP** มีเฉพาะชื่อกฎที่โดน, การตัดสินใจ, path/สถานะที่เปิดใน decoy และหมวดที่เปิดไปแล้ว
 - คำถามแต่ละข้อเป็นแบบ `choice` ที่ตัวเลือกคือชิ้นในคลังเท่านั้น Jev จึงพาไปได้แค่ข้อมูลลวงที่ผ่านการตรวจแล้ว สร้างเนื้อหาใหม่ไม่ได้
 - ถามรวมในคำขอเดียวต่อรอบ (ช่องที่เปิดได้ไม่เกิน 12 ช่อง + เป้าหมายของผู้โจมตี)
@@ -187,7 +187,16 @@ Cowrie ปกติเสิร์ฟไฟล์ชุดเดียวให�
 sudo cp deploy/trap-rabbit-planner.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now trap-rabbit-planner
 journalctl -u trap-rabbit-planner -f        # สถานะ: disabled / missing_api_key / ok
+
+# ดึง log จาก Honeypot ทุก 5 วินาที (ไม่งั้นการเดินของผู้โจมตีมาถึง planner/Dashboard ช้าสุด 1 นาที)
+sudo cp deploy/trap-sync-logs.service deploy/trap-sync-logs.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now trap-sync-logs.timer
+systemctl list-timers trap-sync-logs.timer
 ```
+
+- planner เขียนทุกการตัดสินใจลง `--plan-log` (ค่าเริ่มต้น `/var/log/trap/rabbit-hole-plan.jsonl` หรือ `web.plan_log_path`)
+  พร้อมชิ้นที่เลือก ความมั่นใจ ช่องที่ต่ำกว่าเกณฑ์ และเวลาที่ Jev ตอบ (`latency_ms`) Dashboard อ่านไฟล์นี้ตรงจาก Defender
+  จึงเห็นการตัดสินใจของ Jev ภายในรอบเดียวของ planner โดยไม่ต้องรอ sync
 
 - planner ใช้คีย์ Jev เดียวกับที่บันทึกในหน้า Dashboard (`ai.api_key_path`) และต้องเปิด "วิเคราะห์ด้วย Jev"
 - การ push ทันทีใช้ `trap-sync.sh plan` ซึ่งต้องอ่าน SSH key ของ trapsync ได้ ถ้าบัญชี `trap-dashboard` อ่านไม่ได้ ให้ลบ `--push-command` ออก แผนจะไปถึง Honeypot ในรอบ sync ปกติ (ทุกนาที)

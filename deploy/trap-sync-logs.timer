@@ -1,0 +1,10 @@
+[Unit]
+Description=Pull Honeypot logs every 5 seconds (trap-sync.sh logs)
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=5s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=TRAP pull Honeypot logs to the Defender (fast path for Jev and the Dashboard)
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Same account and key as the minute trap-sync run.
+ExecStart=/bin/sh /opt/trap/deploy/trap-sync.sh logs
+TimeoutStartSec=30
+Nice=5

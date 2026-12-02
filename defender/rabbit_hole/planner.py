@@ -297,15 +297,18 @@ class Planner:
         questions, index = self.questions(slots)
         attacker.calls.append(now)
         attacker.last_hash = digest
+        started = time.monotonic()
         try:
             data = self.client.ask(text, questions)
         except jev.JevError as exc:
-            return {"error": str(exc)}
+            return {"error": str(exc), "asked": len(index),
+                    "latency_ms": round((time.monotonic() - started) * 1000)}
+        latency_ms = round((time.monotonic() - started) * 1000)
         answers = data.get("answers") or {}
         minimum = float(self.config.ai.get("min_confidence", 0.5))
         previous = (self.plans.get(ip) or {}).get("choices") or {}
         choices = dict(previous)
-        decided = []
+        decided, picks, low = [], [], []
         for name, (item, slot) in index.items():
             answer = answers.get(name) or {}
             probabilities = {k: v for k, v in (answer.get("probabilities") or {}).items()
@@ -314,16 +317,20 @@ class Planner:
             ranked = sorted(probabilities, key=probabilities.get, reverse=True)
             if answer.get("choice") in self.items and answer["choice"] not in ranked:
                 ranked.insert(0, answer["choice"])
-            if not ranked or confidence is None or confidence < minimum:
-                continue
             key = pool_mod.slot_key(item.id, slot.name)
+            if not ranked or confidence is None or confidence < minimum:
+                # Below the bar: the decoy keeps the fallback (or Jev's earlier pick) for this slot.
+                low.append({"slot": key, "top": ranked[0] if ranked else None, "confidence": confidence})
+                continue
             choices[key] = {"items": ranked[:slot.count], "confidence": round(confidence, 3),
                             "probabilities": {k: round(probabilities[k], 3) for k in ranked[:5] if k in probabilities}}
             decided.append(key)
+            picks.append({"slot": key, "items": ranked[:slot.count], "confidence": round(confidence, 3)})
         goal = answers.get("goal") or {}
         self.plans[ip] = {"updated": now.isoformat(), "choices": choices,
                           "goal": {"label": goal.get("choice"), "confidence": goal.get("confidence")}}
-        return {"asked": len(index), "decided": decided, "goal": goal.get("choice")}
+        return {"asked": len(index), "decided": decided, "goal": goal.get("choice"),
+                "goal_confidence": goal.get("confidence"), "picks": picks, "low": low, "latency_ms": latency_ms}
 
     def run_once(self) -> dict:
         now = self.clock()

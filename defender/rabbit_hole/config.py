@@ -106,6 +106,9 @@ def validate_raw(raw: dict) -> dict:
     plan_path = data["web"].get("plan_path")
     if not isinstance(plan_path, str) or not plan_path.strip() or "\0" in plan_path:
         raise ValueError("invalid_web_plan_path")
+    plan_log = data["web"].get("plan_log_path")
+    if plan_log is not None and (not isinstance(plan_log, str) or not plan_log.strip() or "\0" in plan_log):
+        raise ValueError("invalid_web_plan_log_path")
     org = data["organization"]
     for key in ("name", "short_name"):
         if not isinstance(org.get(key), str) or not ORG_FIELD.match(org[key]):
@@ -205,6 +208,18 @@ class RabbitConfig:
     @property
     def plan_path(self) -> Path:
         return self.resolve(self.web["plan_path"])
+
+    @property
+    def plan_log_path(self) -> Path:
+        """Where the planner appends each Jev decision (its --plan-log). Not set: the production
+        location next to the other TRAP logs, or plan-log.jsonl beside a lab plan file."""
+        configured = self.web.get("plan_log_path")
+        if configured:
+            return self.resolve(configured)
+        plan = self.plan_path
+        if plan.is_absolute() and str(plan).startswith("/var/lib/trap/"):
+            return Path("/var/log/trap/rabbit-hole-plan.jsonl")
+        return plan.with_name("plan-log.jsonl")
 
     @property
     def pool_dir(self) -> Path:

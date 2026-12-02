@@ -309,7 +309,23 @@ class DashboardRuntime:
     def rabbit_report(self, window):
         static = [s for s in self.state.visible(sessions_from_events(self.honeypot_store.rows()))
                   if s.get("profile") != "cowrie"]
-        return self.rabbit.report(self.rabbit_events(), window, static)
+        result = self.rabbit.report(self.rabbit_events(), window, static)
+        result["jev_log"] = self.state.visible(result.get("jev_log") or [])
+        result["freshness"] = self.rabbit_freshness()
+        return result
+
+    def rabbit_freshness(self):
+        """When Honeypot logs last arrived on this machine (trap-sync), so the Dashboard can say
+        how stale the attacker side is. Jev's own decisions are local and not delayed."""
+        newest = None
+        for path in tuple(self.settings.rabbit_hole_log_paths) + tuple(self.settings.honeypot_paths):
+            try:
+                mtime = path.stat().st_mtime
+            except OSError:
+                continue
+            newest = mtime if newest is None else max(newest, mtime)
+        stamp = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat() if t is not None else None
+        return {"now": datetime.now(timezone.utc).isoformat(), "honeypot_logs": stamp(newest)}
 
     def report(self, window):
         result = analytics(self.alerts(), self.decisions(), window, sessions=self.sessions_data())
@@ -640,8 +656,9 @@ def handler_factory(audit_path: Path | None = None, status_path: Path | None = N
                     self._send_json(runtime.rabbit.window_detail(runtime.rabbit_events(),
                                                                  (query.get("id") or [""])[0]))
                 elif route == "/api/rabbit-hole/jev-attacker.json":
-                    self._send_json(runtime.rabbit.jev_attacker(runtime.rabbit_events(),
-                                                                (query.get("ip") or [""])[0]))
+                    result = runtime.rabbit.jev_attacker(runtime.rabbit_events(), (query.get("ip") or [""])[0])
+                    result["timeline"] = runtime.state.visible(result.get("timeline") or [])
+                    self._send_json(result)
                 elif route == "/api/rabbit-hole/ai.json":
                     self._send_json(runtime.rabbit.ai_profile(runtime.rabbit_events(),
                                                               (query.get("id") or [""])[0]))

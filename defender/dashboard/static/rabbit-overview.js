@@ -17,37 +17,50 @@
     return map;
   }
 
-  /* ---------- Jev panel: summary, goals, timeline, attackers (list + detail), decision log ---------- */
-  const jv={ip:null,page:0,q:'',goal:'',sort:'updated',logPage:0,logQ:'',detail:null,detailIp:null};
+  /* ---------- Jev panel ----------
+     Order follows the flow: status + data freshness → attackers (list + one story per IP) → logs → goals.
+     Two sources with different delays: Jev's decisions come from the planner log on this machine (seconds);
+     what an attacker opened comes from Honeypot logs pulled by trap-sync. */
+  const jv={ip:null,page:0,q:'',goal:'',sort:'updated',logPage:0,logQ:'',logTab:'plan',detail:null,detailIp:null};
   const PAGE=12,LOGPAGE=10;
   const pc=v=>v==null?'-':Math.round(v*100)+'%';
+  let skew=0;  // browser clock minus server clock
+  function ago(ts){if(!ts)return null;const s=Math.max(0,Math.round((Date.now()-skew-Date.parse(ts))/1000));return Number.isFinite(s)?s:null}
+  function agoText(s){if(s==null)return '-';if(s<60)return s+' วิ';if(s<3600)return Math.floor(s/60)+' นาที';if(s<86400)return Math.floor(s/3600)+' ชม.';return Math.floor(s/86400)+' วัน'}
+  const KIND={jev:['Jev วาง','jev'],fallback:['ใช้สำรอง','fallback'],error:['Jev ไม่ตอบ','bad'],skipped:['ข้าม','muted']};
 
   function skeleton(){
     $('rh-jev-status').innerHTML=`
       <div class="jv-head" id="jv-head"></div>
-      <div class="jv-row2">
-        <section class="jv-panel"><h5>เป้าหมายผู้โจมตี</h5><div id="jv-goals"></div></section>
-        <section class="jv-panel"><h5>เบาะแสที่ถูกเดินตาม <small id="jv-tl-unit"></small></h5><div id="jv-timeline"></div></section>
-      </div>
+      <div class="jv-fresh" id="jv-fresh"></div>
       <section class="jv-panel jv-md">
         <div class="jv-list">
           <div class="jv-bar-tools"><h5>ผู้โจมตี <small id="jv-count"></small></h5>
             <input id="jv-q" type="search" placeholder="ค้นหา IP" aria-label="ค้นหา IP">
             <select id="jv-goal" aria-label="กรองเป้าหมาย"><option value="">ทุกเป้าหมาย</option>${Object.entries(GOAL).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div>
-          <div class="table-wrap"><table class="jv-table"><thead><tr><th>IP</th><th>เป้าหมาย</th><th data-sort="confidence" class="jv-sortable">มั่นใจ</th><th data-sort="max_depth" class="jv-sortable">ลึก</th><th data-sort="updated" class="jv-sortable">อัปเดต</th></tr></thead><tbody id="jv-rows"></tbody></table></div>
+          <div class="table-wrap"><table class="jv-table"><thead><tr><th>IP</th><th>เป้าหมาย</th><th data-sort="confidence" class="jv-sortable">มั่นใจ</th><th data-sort="max_depth" class="jv-sortable">ลึก</th><th data-sort="updated" class="jv-sortable">Jev ล่าสุด</th></tr></thead><tbody id="jv-rows"></tbody></table></div>
           <div class="jv-pager" id="jv-pager"></div>
         </div>
         <div class="jv-detail" id="jv-detail"></div>
       </section>
       <section class="jv-panel">
-        <div class="jv-bar-tools"><h5>Log การตัดสินใจ <small id="jv-log-count"></small></h5><input id="jv-log-q" type="search" placeholder="ค้นหา IP หรือ path" aria-label="ค้นหา log"></div>
-        <div class="table-wrap"><table class="jv-feed"><thead><tr><th>เวลา</th><th>IP</th><th>เบาะแส</th><th>ชั้น</th><th>โดย</th></tr></thead><tbody id="jv-log"></tbody></table></div>
+        <div class="jv-bar-tools"><div class="jv-tabs" role="tablist">
+            <button type="button" role="tab" data-tab="plan">Jev ตัดสินใจ <small id="jv-n-plan"></small></button>
+            <button type="button" role="tab" data-tab="open">ผู้โจมตีเปิดเบาะแส <small id="jv-n-open"></small></button></div>
+          <input id="jv-log-q" type="search" placeholder="ค้นหา IP หรือ path" aria-label="ค้นหา log"></div>
+        <p class="data-note" id="jv-log-note"></p>
+        <div class="table-wrap"><table class="jv-feed"><thead id="jv-log-head"></thead><tbody id="jv-log"></tbody></table></div>
         <div class="jv-pager" id="jv-log-pager"></div>
-      </section>`;
+      </section>
+      <div class="jv-row2">
+        <section class="jv-panel"><h5>เป้าหมายผู้โจมตี</h5><div id="jv-goals"></div></section>
+        <section class="jv-panel"><h5>เบาะแสที่ถูกเปิด <small id="jv-tl-unit"></small></h5><div id="jv-timeline"></div></section>
+      </div>`;
     $('jv-q').addEventListener('input',e=>{jv.q=e.target.value.trim();jv.page=0;rows(rh.data)});
     $('jv-goal').addEventListener('change',e=>{jv.goal=e.target.value;jv.page=0;rows(rh.data)});
     $('jv-log-q').addEventListener('input',e=>{jv.logQ=e.target.value.trim().toLowerCase();jv.logPage=0;log(rh.data)});
     $('rh-jev-status').addEventListener('click',e=>{
+      const tab=e.target.closest('[data-tab]');if(tab){jv.logTab=tab.dataset.tab;jv.logPage=0;log(rh.data);return}
       const th=e.target.closest('[data-sort]');if(th){jv.sort=th.dataset.sort;jv.page=0;rows(rh.data);return}
       const tr=e.target.closest('[data-ip]');if(tr){select(tr.dataset.ip);return}
       const pg=e.target.closest('[data-page]');if(pg){jv[pg.dataset.target]=Number(pg.dataset.page);pg.dataset.target==='page'?rows(rh.data):log(rh.data)}
@@ -56,7 +69,8 @@
 
   function status(d){
     if(!$('jv-head'))skeleton();
-    head(d);goals(d.plan||{});timeline(d.summary.clue_timeline||{});rows(d);log(d);
+    const f=d.freshness||{};skew=f.now?Date.now()-Date.parse(f.now):0;if(!Number.isFinite(skew))skew=0;
+    head(d);fresh(d);goals(d.plan||{});timeline(d.summary.clue_timeline||{});rows(d);log(d);
     if(jv.ip)loadDetail(jv.ip,true);
   }
 
@@ -69,10 +83,21 @@
     else if(!plan.exists||plan.error){state='รอแผน';cls='warn'}
     else{state='ทำงาน';cls='ok'}
     const conf=s.by_strategy&&s.by_strategy.jev&&s.by_strategy.jev.average_confidence;
-    const tiles=[[num((d.jev_attackers||[]).length),'กำลังคุม'],[pc(share),'Jev ตัดสินเอง'],[pc(conf),'มั่นใจเฉลี่ย'],[num(by.jev),'ครั้งที่ตามเบาะแส Jev']];
+    const lat=(d.jev_log||[]).map(r=>r.latency_ms).filter(v=>typeof v==='number');
+    const avg=lat.length?Math.round(lat.reduce((a,b)=>a+b,0)/lat.length):null;
+    const tiles=[[num((d.jev_attackers||[]).length),'IP ที่ Jev คุม'],[pc(share),'เบาะแสที่ถูกเปิดมาจาก Jev'],[pc(conf),'มั่นใจเฉลี่ย'],[avg==null?'-':avg+' ms','Jev ตอบเฉลี่ย']];
     $('jv-head').innerHTML=`<span class="jv-mark" aria-hidden="true"><img src="/static/jev-logo.png" alt="" onerror="this.remove()"><em>J</em></span>
-      <div class="jv-title"><h4>Jev</h4><span class="pill ${cls}">${state}</span>${plan.generated?`<small>แผนล่าสุด ${escapeHtml(when(plan.generated))}</small>`:''}</div>
+      <div class="jv-title"><h4>Jev</h4><span class="pill ${cls}">${state}</span></div>
       <div class="jv-tiles">${tiles.map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>`;
+  }
+
+  function fresh(d){
+    const plan=ago((d.plan||{}).generated),hp=ago((d.freshness||{}).honeypot_logs);
+    const slow=hp!=null&&hp>90;
+    $('jv-fresh').className='jv-fresh'+(slow?' slow':'');
+    $('jv-fresh').innerHTML=`<span><i class="jev"></i>Jev ตัดสินล่าสุด <b>${agoText(plan)}</b>ที่แล้ว</span>
+      <span><i class="${slow?'bad':'ok'}"></i>log จาก Honeypot ล่าสุด <b>${agoText(hp)}</b>ที่แล้ว</span>
+      ${slow?'<span class="warn-text">log Honeypot ช้า ตรวจ trap-sync-logs.timer</span>':''}`;
   }
 
   function goals(plan){
@@ -108,7 +133,7 @@
     $('jv-count').textContent=`${num(list.length)} IP`;
     $('rh-jev-status').querySelectorAll('[data-sort]').forEach(th=>th.classList.toggle('on',th.dataset.sort===jv.sort));
     if(!jv.ip&&list.length)select(list[0].source_ip);
-    $('jv-rows').innerHTML=list.slice(jv.page*PAGE,(jv.page+1)*PAGE).map(r=>`<tr data-ip="${escapeHtml(r.source_ip)}" class="${r.source_ip===jv.ip?'selected':''}" tabindex="0"><td><code>${escapeHtml(r.source_ip)}</code></td><td>${escapeHtml(GOAL[r.goal]||'ยังไม่ชัด')}</td><td><div class="jv-mini"><div class="jv-track"><i style="width:${Math.round((r.confidence||0)*100)}%"></i></div><b>${pc(r.confidence)}</b></div></td><td>${r.max_depth||'-'}</td><td class="mono">${escapeHtml(shortTime(r.updated))}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">ไม่พบ</td></tr>';
+    $('jv-rows').innerHTML=list.slice(jv.page*PAGE,(jv.page+1)*PAGE).map(r=>`<tr data-ip="${escapeHtml(r.source_ip)}" class="${r.source_ip===jv.ip?'selected':''}" tabindex="0"><td><code>${escapeHtml(r.source_ip)}</code></td><td>${escapeHtml(GOAL[r.goal]||'ยังไม่ชัด')}</td><td><div class="jv-mini"><div class="jv-track"><i style="width:${Math.round((r.confidence||0)*100)}%"></i></div><b>${pc(r.confidence)}</b></div></td><td>${r.max_depth||'-'}</td><td class="mono">${escapeHtml(agoText(ago(r.updated)))}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">ไม่พบ</td></tr>';
     $('jv-pager').innerHTML=pager('page',jv.page,pages);
     if(!list.length&&!(d.jev_attackers||[]).length)$('jv-detail').innerHTML='<div class="empty">ยังไม่มีผู้โจมตี</div>';
   }
@@ -121,31 +146,67 @@
 
   async function loadDetail(ip,quiet){
     if(!quiet||jv.detailIp!==ip)$('jv-detail').innerHTML='<div class="empty">กำลังโหลด…</div>';
-    try{const a=await api('/api/rabbit-hole/jev-attacker.json?ip='+encodeURIComponent(ip));if(jv.ip!==ip)return;jv.detailIp=ip;$('jv-detail').innerHTML=detail(a)}
+    const open=$('jv-detail').querySelector('details[open]')!=null;
+    try{const a=await api('/api/rabbit-hole/jev-attacker.json?ip='+encodeURIComponent(ip));if(jv.ip!==ip)return;jv.detailIp=ip;$('jv-detail').innerHTML=detail(a,open)}
     catch(error){if(jv.ip===ip)$('jv-detail').innerHTML=`<p class="error">${escapeHtml(error.message)}</p>`}
   }
 
   function gauge(v){const p=v==null?0:Math.round(v*100);return `<span class="jv-gauge" style="--p:${p}"><b>${v==null?'-':p+'%'}</b></span>`}
 
-  function detail(a){
+  function picksText(picks){return (picks||[]).map(p=>`<div class="jv-pk"><code title="${escapeHtml(p.from)}">${escapeHtml(short(p.from))}</code><span>→</span><code title="${escapeHtml((p.items||[]).join(', '))}">${escapeHtml((p.items||[]).map(short).join(', ')||'-')}</code><b>${pc(p.confidence)}</b></div>`).join('')}
+
+  function event(e){
+    const t=`<time title="${escapeHtml(when(e.timestamp))}">${escapeHtml(agoText(ago(e.timestamp)))}</time>`;
+    if(e.type==='open'){
+      const by=e.by==='jev'?`<span class="jv-key jev">เบาะแส Jev ${pc(e.confidence)}</span>`:e.by==='fallback'?'<span class="jv-key fallback">เบาะแสสำรอง</span>':'';
+      return `<li class="open">${t}<div><span class="jv-tag open">เปิด</span><code title="${escapeHtml(e.path||'')}">${escapeHtml(e.path||'-')}</code>${e.depth?`<small>ชั้น ${e.depth}</small>`:''}${by}</div></li>`}
+    const [label,cls]=KIND[e.kind]||['Jev','muted'];
+    let body='';
+    if(e.kind==='jev')body=`<div class="jv-pks">${picksText(e.picks)}</div>${e.goal?`<small>เป้าหมาย: ${escapeHtml(GOAL[e.goal]||e.goal)} ${pc(e.goal_confidence)}</small>`:''}`;
+    else body=`<small>${escapeHtml(why(e))}</small>`;
+    return `<li class="plan ${cls}">${t}<div><span class="jv-tag ${cls}">${label}</span>${e.latency_ms!=null?`<small class="mono">${e.latency_ms} ms</small>`:''}${body}</div></li>`;
+  }
+
+  function detail(a,open){
     const g=a.goal||{};
-    const steps=(a.steps||[]).map(x=>`<li class="${x.by||''}"><span class="d">${x.depth??'·'}</span><code title="${escapeHtml(x.path||'')}">${escapeHtml(x.path||'-')}</code>${x.by==='jev'?`<em>Jev ${pc(x.confidence)}</em>`:x.by==='fallback'?'<em class="fb">สำรอง</em>':''}</li>`).join('');
+    const story=(a.timeline||[]).map(event).join('');
     const next=(a.decisions||[]).map(dec=>`<div class="jv-pick"><div class="jv-from"><code>${escapeHtml(dec.from.path)}</code>${dec.seen?'<span class="pill deep">เปิดแล้ว</span>':''}</div>${dec.options.map(o=>`<div class="jv-opt ${o.chosen?'on':''}" title="${escapeHtml(o.path)}"><span>${o.chosen?'✓ ':''}${escapeHtml(short(o.path))}</span><div class="jv-track"><i style="width:${o.p==null?0:Math.round(o.p*100)}%"></i></div><b>${o.p==null?'-':Math.round(o.p*100)+'%'}</b></div>`).join('')}</div>`).join('');
     return `<div class="jv-dh">${gauge(g.confidence)}<div><code class="jv-ip">${escapeHtml(a.source_ip)}</code><strong>${escapeHtml(GOAL[g.label]||'ยังไม่ชัด')}</strong><small>${a.family==='shell'?'SSH/Telnet':a.family==='web'?'Web':'-'} · ลึก ${a.max_depth||0} ชั้น · ${num(a.sessions)} ช่วง</small></div></div>
-      <h6>เส้นทาง</h6>${steps?`<ol class="jv-path-list">${steps}</ol>`:'<div class="empty">ยังไม่ได้เปิดเหยื่อ</div>'}
-      <h6>Jev เลือกเบาะแสถัดไป</h6>${next||'<div class="empty">ยังไม่มีทางแยกให้ตัดสิน</div>'}`;
+      <h6>ลำดับเหตุการณ์ <small>ใหม่สุดก่อน</small></h6>${story?`<ol class="jv-story">${story}</ol>`:'<div class="empty">ยังไม่มีเหตุการณ์</div>'}
+      <details class="jv-more" ${open?'open':''}><summary>ตัวเลือกที่ Jev ชั่งไว้</summary>${next||'<div class="empty">ยังไม่มีทางแยกให้ตัดสิน</div>'}</details>`;
   }
 
   function log(d){
-    let list=(d.summary.jev_decisions||[]);
-    if(jv.logQ)list=list.filter(r=>(r.source_ip||'').includes(jv.logQ)||(r.path||'').toLowerCase().includes(jv.logQ));
+    const tab=jv.logTab,q=jv.logQ;
+    $('rh-jev-status').querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===tab)));
+    const plans=d.jev_log||[],opens=d.summary.jev_decisions||[];
+    $('jv-n-plan').textContent=num(plans.length);$('jv-n-open').textContent=num(opens.length);
+    let list,head,row,note;
+    if(tab==='plan'){
+      list=q?plans.filter(r=>(r.source_ip||'').includes(q)||(r.picks||[]).some(p=>(p.from+' '+(p.items||[]).join(' ')).toLowerCase().includes(q))):plans;
+      head='<tr><th>เวลา</th><th>IP</th><th>ผล</th><th>เบาะแสที่วาง</th><th>Jev ตอบ</th></tr>';
+      note='สิ่งที่ Jev เลือก อ่านจาก planner บนเครื่องนี้ ขึ้นภายในไม่กี่วินาที';
+      row=r=>{const [label,cls]=KIND[r.kind]||['-','muted'];const first=(r.picks||[])[0];
+        return `<tr data-ip="${escapeHtml(r.source_ip||'')}"><td class="mono">${escapeHtml(when(r.timestamp))}</td><td><code>${escapeHtml(r.source_ip||'-')}</code></td><td><span class="jv-tag ${cls}">${label}</span></td><td>${first?`<code class="jv-path">${escapeHtml(short(first.from))} → ${escapeHtml((first.items||[]).map(short).join(', '))}</code> <b class="mono">${pc(first.confidence)}</b>${r.picks.length>1?` <small>+${r.picks.length-1}</small>`:''}`:`<small>${escapeHtml(why(r))}</small>`}</td><td class="mono">${r.latency_ms!=null?r.latency_ms+' ms':'-'}</td></tr>`};
+    }else{
+      list=q?opens.filter(r=>(r.source_ip||'').includes(q)||(r.path||'').toLowerCase().includes(q)):opens;
+      head='<tr><th>เวลา</th><th>IP</th><th>เปิด</th><th>ชั้น</th><th>เบาะแสจาก</th></tr>';
+      note='สิ่งที่ผู้โจมตีเปิดตามเบาะแส มาจาก log ของ Honeypot (รอ sync)';
+      row=r=>`<tr data-ip="${escapeHtml(r.source_ip||'')}"><td class="mono">${escapeHtml(when(r.time))}</td><td><code>${escapeHtml(r.source_ip||'-')}</code></td><td><code class="jv-path">${escapeHtml(r.path||'-')}</code>${r.clue_from?`<small>จาก ${escapeHtml(r.clue_from)}</small>`:''}</td><td>${r.depth??'-'}</td><td>${r.by==='jev'?`<span class="jv-key jev">Jev ${pc(r.confidence)}</span>`:'<span class="jv-key fallback">สำรอง</span>'}</td></tr>`;
+    }
     const pages=Math.max(1,Math.ceil(list.length/LOGPAGE));jv.logPage=Math.min(jv.logPage,pages-1);
-    $('jv-log-count').textContent=`${num(list.length)} รายการ`;
-    $('jv-log').innerHTML=list.slice(jv.logPage*LOGPAGE,(jv.logPage+1)*LOGPAGE).map(r=>`<tr><td class="mono">${escapeHtml(when(r.time))}</td><td><code>${escapeHtml(r.source_ip||'-')}</code></td><td><code class="jv-path">${escapeHtml(r.path||'-')}</code>${r.clue_from?`<small>จาก ${escapeHtml(r.clue_from)}</small>`:''}</td><td>${r.depth??'-'}</td><td>${r.by==='jev'?`<span class="jv-key jev">Jev ${pc(r.confidence)}</span>`:'<span class="jv-key fallback">สำรอง</span>'}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">ไม่มีรายการ</td></tr>';
+    $('jv-log-note').textContent=note;$('jv-log-head').innerHTML=head;
+    $('jv-log').innerHTML=list.slice(jv.logPage*LOGPAGE,(jv.logPage+1)*LOGPAGE).map(row).join('')||'<tr><td colspan="5" class="empty">ไม่มีรายการ</td></tr>';
     $('jv-log-pager').innerHTML=pager('logPage',jv.logPage,pages);
   }
 
-  function shortTime(v){if(!v)return '-';const d=new Date(v);return d.toLocaleString('th-TH',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}
+  function why(r){
+    if(r.kind==='fallback'){const top=Math.max(0,...(r.low||[]).map(x=>x.confidence||0));return `มั่นใจต่ำ${top?' ('+pc(top)+')':''} → สำรอง`}
+    if(r.kind==='skipped')return r.detail==='rate_limited'?'ถึงเพดานต่อชั่วโมง':(r.detail||'ข้าม');
+    if(r.kind==='error')return (r.detail||'ผิดพลาด')+' → สำรอง';
+    return '-';
+  }
+
   function short(path){path=String(path||'-');const parts=path.split('/').filter(Boolean);return parts.length>2?'…/'+parts.slice(-2).join('/'):path}
 
   function ladder(d){

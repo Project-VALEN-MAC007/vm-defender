@@ -84,7 +84,7 @@ class RabbitHoleService:
                 "scenarios": self.catalog(), "settings": config.public(),
                 "problems": config.problems(), "ai": self.ai_status(),
                 "strategy": config.strategy, "pool": self.pool_catalog(), "plan": self.plan_status(),
-                "jev_attackers": self.jev_attackers(items)}
+                "jev_attackers": self.jev_attackers(items), "jev_log": self.plan_log()[:200]}
 
     def web_sessions(self, web_rows: list) -> list:
         """Rabbit Hole web windows in the session format used for Honeypot dwell time."""
@@ -272,6 +272,72 @@ class RabbitHoleService:
             return {}
         return raw.get("ips") if isinstance(raw.get("ips"), dict) else {}
 
+    def _item_paths(self) -> dict:
+        paths = {}
+        for protocol in ("web", "shell"):
+            try:
+                paths.update({i: item.path for i, item in self.config().pool(protocol=protocol).items.items()})
+            except (rabbit_pool.PoolError, KeyError, ValueError):
+                pass
+        return paths
+
+    def plan_log(self, ip: str | None = None, limit: int = 300, max_bytes: int = 1 << 20) -> list:
+        """What the Jev planner decided, newest first, read straight from its log on this machine
+        (no Honeypot sync involved, so it shows up within one planner round)."""
+        path = self.config().plan_log_path
+        try:
+            with path.open("rb") as stream:
+                stream.seek(0, os.SEEK_END)
+                size = stream.tell()
+                stream.seek(max(0, size - max_bytes))
+                data = stream.read()
+        except OSError:
+            return []
+        if size > max_bytes:  # drop the partial first line
+            data = data[data.find(b"\n") + 1:]
+        names = self._item_paths()
+        rows = []
+        for line in reversed(data.splitlines()):
+            try:
+                row = json.loads(line.decode("utf-8", "replace"))
+            except ValueError:
+                continue
+            if not isinstance(row, dict) or row.get("event") != "rabbit_hole.plan":
+                continue
+            if ip is not None and row.get("source_ip") != ip:
+                continue
+            rows.append(self._plan_entry(row, names))
+            if len(rows) >= limit:
+                break
+        return rows
+
+    @staticmethod
+    def _plan_entry(row: dict, names: dict) -> dict:
+        def where(key):
+            item_id = str(key).rpartition(".")[0] or str(key)
+            return names.get(item_id, item_id)
+        picks = row.get("picks")
+        if not isinstance(picks, list):  # older planner rows only list the decided slots
+            picks = [{"slot": key} for key in row.get("decided") or []]
+        picks = [{"from": where(p.get("slot")), "items": [names.get(i, i) for i in p.get("items") or []],
+                  "confidence": p.get("confidence")} for p in picks if isinstance(p, dict)]
+        low = row.get("low") if isinstance(row.get("low"), list) else []
+        if row.get("error"):
+            kind = "error"
+        elif row.get("skipped"):
+            kind = "skipped"
+        elif picks:
+            kind = "jev"
+        else:
+            kind = "fallback"  # Jev answered but below min_confidence on every slot
+        return {"timestamp": row.get("timestamp"), "source_ip": row.get("source_ip"), "kind": kind,
+                "goal": row.get("goal"), "goal_confidence": row.get("goal_confidence"),
+                "asked": row.get("asked"), "picks": picks,
+                "low": [{"from": where(x.get("slot")), "top": names.get(x.get("top"), x.get("top")),
+                         "confidence": x.get("confidence")} for x in low if isinstance(x, dict)],
+                "latency_ms": row.get("latency_ms"),
+                "detail": str(row.get("error") or row.get("skipped") or "")[:120]}
+
     def jev_attackers(self, windows: list, limit: int = 500) -> list:
         """Every attacker Jev has a plan for (newest first), light enough to list hundreds."""
         latest = {}
@@ -324,7 +390,18 @@ class RabbitHoleService:
                               "options": [{**view(o), "p": probabilities.get(o), "chosen": o in chosen} for o in options],
                               "seen": item_id in visited})
         decisions.sort(key=lambda d: (not d["seen"], -(d["confidence"] or 0)))
+        # One time-ordered story: what Jev placed (planner log, immediate) and what the attacker
+        # opened (Honeypot log, arrives with the next sync).
+        timeline = [{"timestamp": e["timestamp"], "type": "plan", **{k: e[k] for k in
+                     ("kind", "goal", "goal_confidence", "picks", "low", "latency_ms", "detail")}}
+                    for e in self.plan_log(ip, limit=30)]
+        for step in trail[-30:]:
+            timeline.append({"timestamp": step.get("time"), "type": "open", "path": step.get("path"),
+                             "depth": step.get("depth"), "by": step.get("clue_by"),
+                             "confidence": step.get("clue_confidence"), "followed": bool(step.get("followed_clue"))})
+        timeline.sort(key=lambda e: str(e.get("timestamp") or ""), reverse=True)
         return {"source_ip": ip, "updated": plan.get("updated"), "goal": plan.get("goal") or {},
+                "timeline": timeline[:40],
                 "family": window.get("family"), "max_depth": window.get("max_depth") or 0,
                 "window": window.get("id"), "sessions": len(windows),
                 "steps": steps[-10:], "decisions": decisions[:6], "decided": len(plan.get("choices") or {})}
