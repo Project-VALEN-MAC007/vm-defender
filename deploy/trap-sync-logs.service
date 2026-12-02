@@ -1,10 +1,25 @@
 [Unit]
 Description=TRAP pull Honeypot logs to the Defender (fast path for Jev and the Dashboard)
 After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=oneshot
-# Same account and key as the minute trap-sync run.
+# Same account, key and known_hosts as trap-sync.service (the minute run):
+# root has no known_hosts entry for the Honeypot, so strict host checking fails as root.
+User=trap-dashboard
+Group=trap-dashboard
+Environment=HOME=/var/lib/trap/dashboard
+Environment=TRAP_HONEYPOT=trapsync@10.10.10.2
+Environment=TRAP_SYNC_KEY=/etc/trap/trapsync_ed25519
+WorkingDirectory=/opt/trap
 ExecStart=/bin/sh /opt/trap/deploy/trap-sync.sh logs
 TimeoutStartSec=30
 Nice=5
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+# Pulled logs and the sync lock (/var/log/trap/honeypot/.trap-sync.lock).
+ReadWritePaths=/var/log/trap

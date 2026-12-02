@@ -9,35 +9,51 @@ set -eu
 HONEYPOT="${TRAP_HONEYPOT:-trapsync@10.10.10.2}"
 KEY="${TRAP_SYNC_KEY:-/etc/trap/trapsync_ed25519}"
 SSH="ssh -i $KEY -o BatchMode=yes -o StrictHostKeyChecking=yes"
-PLAN=/var/lib/trap/rabbit-hole-plan.json
+PLAN="${TRAP_PLAN:-/var/lib/trap/rabbit-hole-plan.json}"
+REMOTE_PLAN=/var/lib/trap/rabbit-hole-plan.json
+LOGDIR="${TRAP_SYNC_LOG_DIR:-/var/log/trap/honeypot}"
+# The lock lives in /var/log/trap/honeypot (already written by this account): every unit that runs this script (trap-sync, trap-sync-logs,
+# trap-rabbit-planner) already has it in ReadWritePaths under ProtectSystem=strict, and the
+# logrotate rule only matches *.jsonl. /run/lock is read-only there.
+LOCK="${TRAP_SYNC_LOCK:-/var/log/trap/honeypot/.trap-sync.lock}"
+
+# One run at a time: the minute run, the 5 s log timer and the planner's plan push share the
+# SSH key and the same files. If the lock cannot be created, warn and carry on unlocked
+# rather than stop syncing.
+take_lock() {
+  command -v flock >/dev/null 2>&1 || return 0
+  if ! touch "$LOCK" 2>/dev/null || [ ! -w "$LOCK" ]; then
+    echo "trap-sync: cannot write lock $LOCK, running without it" >&2
+    return 0
+  fi
+  exec 9>>"$LOCK"
+  flock -w "$1" 9 || { echo "trap-sync: another run holds $LOCK, skipping" >&2; exit 0; }
+}
 
 # "trap-sync.sh plan": push only the Jev clue plan, called by the planner right after it changes.
 if [ "${1:-}" = "plan" ]; then
-  [ -f "$PLAN" ] && rsync -t -e "$SSH" "$PLAN" "$HONEYPOT:$PLAN"
+  [ -f "$PLAN" ] || exit 0
+  take_lock 10
+  rsync -t -e "$SSH" "$PLAN" "$HONEYPOT:$REMOTE_PLAN"
   # The Cowrie container only sees /var/lib/trap/cowrie-fs (read-only).
-  [ -f "$PLAN" ] && rsync -t -e "$SSH" "$PLAN" "$HONEYPOT:/var/lib/trap/cowrie-fs/rabbit-hole-plan.json"
+  rsync -t -e "$SSH" "$PLAN" "$HONEYPOT:/var/lib/trap/cowrie-fs/rabbit-hole-plan.json"
   exit 0
 fi
 
-# One pull at a time: the minute run and the fast log timer both append to the same files.
-LOCK=/run/lock/trap-sync.lock
-if command -v flock >/dev/null 2>&1; then
-  exec 9>"$LOCK"
-  flock -w 30 9 || exit 0
-fi
+take_lock 30
 
 pull_logs() {
-mkdir -p /var/log/trap/honeypot
+mkdir -p "$LOGDIR"
 rsync -t --append-verify -e "$SSH" \
   "$HONEYPOT:/var/log/trap/rabbit-hole-web.jsonl" \
   "$HONEYPOT:/var/log/cowrie/cowrie.json" \
   "$HONEYPOT:/var/log/cowrie/trap-rabbit-shell.jsonl" \
-  /var/log/trap/honeypot/ || true
+  "$LOGDIR/" || true
 # SNARE/TANNER web honeypot requests (TANNER writes them through the compose volume).
 rsync -t --append-verify -e "$SSH" \
   "$HONEYPOT:/opt/trap/honeypot/snare-tanner/data/tanner/events.jsonl" \
-  /var/log/trap/honeypot/tanner-events.jsonl || true
-chmod 0640 /var/log/trap/honeypot/* 2>/dev/null || true
+  "$LOGDIR/tanner-events.jsonl" || true
+chmod 0640 "$LOGDIR"/* 2>/dev/null || true
 }
 
 if [ "${1:-}" = "logs" ]; then
@@ -48,6 +64,6 @@ fi
 rsync -t -e "$SSH" /var/lib/trap/rabbit-hole.json "$HONEYPOT:/var/lib/trap/rabbit-hole.json"
 rsync -rt --delete --exclude .backups -e "$SSH" /var/lib/trap/rabbit-hole-scenarios/ "$HONEYPOT:/var/lib/trap/rabbit-hole-scenarios/"
 rsync -rt --delete --exclude .backups -e "$SSH" /var/lib/trap/rabbit-hole-pool/ "$HONEYPOT:/var/lib/trap/rabbit-hole-pool/" 2>/dev/null || true
-[ -f "$PLAN" ] && rsync -t -e "$SSH" "$PLAN" "$HONEYPOT:$PLAN" || true
+[ -f "$PLAN" ] && rsync -t -e "$SSH" "$PLAN" "$HONEYPOT:$REMOTE_PLAN" || true
 [ -f "$PLAN" ] && rsync -t -e "$SSH" "$PLAN" "$HONEYPOT:/var/lib/trap/cowrie-fs/rabbit-hole-plan.json" || true
 pull_logs

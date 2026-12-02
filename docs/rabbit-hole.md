@@ -192,7 +192,13 @@ journalctl -u trap-rabbit-planner -f        # สถานะ: disabled / missin
 sudo cp deploy/trap-sync-logs.service deploy/trap-sync-logs.timer /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now trap-sync-logs.timer
 systemctl list-timers trap-sync-logs.timer
+journalctl -u trap-sync-logs -n 20 --no-pager   # ต้องไม่มี "Host key verification failed"
 ```
+
+- `trap-sync-logs.service` รันเป็น `trap-dashboard` ด้วย key/known_hosts ชุดเดียวกับ `trap-sync.service` รายนาที
+  (root ไม่มี known_hosts ของ Honeypot จึง SSH ไม่ผ่าน) ห้ามรัน `trap-sync.sh` ด้วย root เอง ให้ใช้ `sudo -u trap-dashboard`
+- lock อยู่ที่ `/var/log/trap/honeypot/.trap-sync.lock` (อยู่ใน `ReadWritePaths` ของทุก unit ที่เรียกสคริปต์ ส่วน `/run/lock` เขียนไม่ได้ภายใต้
+  `ProtectSystem=strict`) ถ้าสร้าง lock ไม่ได้ สคริปต์เตือนแล้ว sync ต่อแบบไม่ล็อก
 
 - planner เขียนทุกการตัดสินใจลง `--plan-log` (ค่าเริ่มต้น `/var/log/trap/rabbit-hole-plan.jsonl` หรือ `web.plan_log_path`)
   พร้อมชิ้นที่เลือก ความมั่นใจ ช่องที่ต่ำกว่าเกณฑ์ และเวลาที่ Jev ตอบ (`latency_ms`) Dashboard อ่านไฟล์นี้ตรงจาก Defender
