@@ -199,6 +199,8 @@ journalctl -u trap-sync-logs -n 20 --no-pager   # ต้องไม่มี "H
   (root ไม่มี known_hosts ของ Honeypot จึง SSH ไม่ผ่าน) ห้ามรัน `trap-sync.sh` ด้วย root เอง ให้ใช้ `sudo -u trap-dashboard`
 - lock อยู่ที่ `/var/log/trap/honeypot/.trap-sync.lock` (อยู่ใน `ReadWritePaths` ของทุก unit ที่เรียกสคริปต์ ส่วน `/run/lock` เขียนไม่ได้ภายใต้
   `ProtectSystem=strict`) ถ้าสร้าง lock ไม่ได้ สคริปต์เตือนแล้ว sync ต่อแบบไม่ล็อก
+- log ของ SNARE/TANNER (`/opt/trap/honeypot/snare-tanner/data/tanner/events.jsonl`) เป็นทางเลือก ถ้า Honeypot ไม่มีไฟล์นี้
+  สคริปต์จะไม่พิมพ์ error และจะลองใหม่ทุก 10 นาที (`TRAP_SYNC_MISSING_RETRY_MIN`) ปิดถาวรได้ด้วย `TRAP_SYNC_TANNER=off`
 
 - planner เขียนทุกการตัดสินใจลง `--plan-log` (ค่าเริ่มต้น `/var/log/trap/rabbit-hole-plan.jsonl` หรือ `web.plan_log_path`)
   พร้อมชิ้นที่เลือก ความมั่นใจ ช่องที่ต่ำกว่าเกณฑ์ และเวลาที่ Jev ตอบ (`latency_ms`) Dashboard อ่านไฟล์นี้ตรงจาก Defender
