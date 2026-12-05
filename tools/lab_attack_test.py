@@ -37,7 +37,10 @@ import time
 
 HTTP_CASES = [
     # id, attack?, method, path, user agent, body
-    ("sqli-uri", True, "GET", "/?id=1%20UNION%20SELECT%201,2,3--", None, None),
+    # ET 2006446 / 2011042 need a ";" after SELECT (pcre .+(?:\x3b|\x253b)): without it no SQLi rule fires.
+    ("sqli-uri", True, "GET", "/?id=1%20UNION%20SELECT%201,2,3%3B--", None, None),
+    # Not in the Nginx prefilter, so a first-request hit here comes from the gate (SID 2011042, 35+5=40).
+    ("sqli-concat-gate", True, "GET", "/?id=1%20SELECT%20CONCAT(0x71,user())%3B--", None, None),
     ("sqli-body", True, "POST", "/login", None, "user=admin' UNION SELECT password FROM users--&pass=x"),
     ("traversal-passwd", True, "GET", "/download?file=../../../../etc/passwd", None, None),
     ("dotenv", True, "GET", "/.env", None, None),

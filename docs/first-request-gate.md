@@ -93,8 +93,10 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ทดสอบจากเครื่องผู้โจมตีใน lab:
 
-1. `curl "http://<outer>/?id=1%20UNION%20SELECT%201,2--"` ครั้งแรกต้องได้หน้าจาก Honeypot
-   และ `adaptive_access.json` ต้องมี `"gate":"honeypot"`
+1. `curl "http://<outer>/?id=1%20SELECT%20CONCAT(0x71,user())%3B--"` ครั้งแรกต้องได้หน้าจาก Honeypot
+   และ `adaptive_access.json` ต้องมี `"gate":"honeypot"` (SID 2011042 ได้ 40 คะแนนในคำขอเดียว และไม่อยู่ใน prefilter
+   จึงพิสูจน์ว่า gate ทำงาน) กฎ SQLi ของ ET (2006446, 2011042) ต้องมี `;` (`%3B`) หลัง SELECT
+   ถ้าไม่มี เช่น `?id=1 UNION SELECT 1,2--` จะไม่มีกฎ SQLi ตัวไหนติดเลย คำขอนั้นไปเว็บจริงตามกฎของ ET ไม่ใช่ gate เสีย
 2. หน้าเว็บปกติต้องได้ `"gate":"real"` ดู `gate_ms` เพื่อวัดเวลาที่รอจริง
 3. หยุด `adaptive-defender` แล้วเปิดหน้าเว็บ ต้องยังเปิดได้ (fail open)
 4. ดู `gate_ms` ของคำขอที่ได้ `honeypot` หลายๆ ครั้ง ถ้าใกล้ `gate_wait_ms` บ่อย ให้เพิ่มเวลารอ

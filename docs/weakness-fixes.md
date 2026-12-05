@@ -11,7 +11,7 @@
 | 5 | Honeypot อยู่วงเดียวกับเครื่องจริง | `web.nft` รับ source วงนอกเฉพาะจาก MAC ของ Defender (กันการปลอม 192.168.56.x จาก Honeypot) | namespace test 38/38 รวมกรณีปลอม source |
 | 6 | false positive จากกฎชุดใหญ่ | โหมดเรียนรู้ (คิดคะแนนแต่ไม่ redirect, บันทึก `would_action`), `tools/rule_noise_report.py` เสนอ SID ที่ควรลดเป็น scan-only | unit test |
 | 7 | SSH มองเห็นได้น้อย | allowlist (ข้อ 1), `deploy/real-server/50-trap-hardening.conf` ใช้ key อย่างเดียว ห้าม root, IPv6 ที่ไม่อยู่ใน allowlist ถูก drop | IPv6 อยู่ใน namespace test |
-| 8 | ยังไม่ได้ทดสอบบนเครื่องจริง | `tools/lab_attack_test.py` ยิง 23 กรณี (เพิ่มอีก 20 ด้วย `--https`) แล้วสรุปอัตราตรวจจับ, นัดแรกไป Honeypot, false positive, เวลา gate และ fingerprint | ตรรกะการให้คะแนนมี unit test ส่วนการยิงจริงต้องทำบน lab |
+| 8 | ยังไม่ได้ทดสอบบนเครื่องจริง | `tools/lab_attack_test.py` ยิง 24 กรณี (เพิ่มอีก 21 ด้วย `--https`) แล้วสรุปอัตราตรวจจับ, นัดแรกไป Honeypot, false positive, เวลา gate และ fingerprint | ตรรกะการให้คะแนนมี unit test ส่วนการยิงจริงต้องทำบน lab |
 
 ## ต้องทำบน VM ตามลำดับ
 
