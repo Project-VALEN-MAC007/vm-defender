@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import json
 import copy
-from datetime import datetime, timezone
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 import os
 import sys
 from pathlib import Path
 
 from .adapters import NftSetAdapter, NginxMapAdapter
 from .config import Settings, load_settings
+from .gate import flow_key
+from . import policy as policy_mod
 from .models import Event
 from .reader import EveReader
 from .risk import RiskEngine
@@ -101,8 +104,9 @@ class NginxReloader:
 
 
 class DecisionEngine:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, gate=None):
         self.settings = settings
+        self.gate = gate
         self.reader = EveReader(settings.eve_path, settings.checkpoint_path)
         self.risk = RiskEngine(settings.thresholds, settings.decay_per_minute, settings.expiry_seconds,
                                web_profile=settings.web_profile,
@@ -116,6 +120,14 @@ class DecisionEngine:
         self._web_reconciled = False
         # Adapter failures on one record, keyed by its position in eve.json.
         self._failures: dict[tuple[int, int], int] = {}
+        self.policy = policy_mod.Policy()
+        self._allow_synced = None
+        self._policy_error = None
+        self.release_mark_path = settings.checkpoint_path.with_name("release-mark.json")
+        self.health_path = settings.checkpoint_path.with_name("suricata-health.json")
+        self._last_stats = None
+        self._last_drop_report = None
+        self._apply_policy(settings.policy)
 
     @staticmethod
     def _retry(operation, attempts: int = 3):
@@ -185,6 +197,113 @@ class DecisionEngine:
             self.web_entries = previous
             raise
 
+    def _warn(self, event: str, detail: str) -> None:
+        print(json.dumps({"event": event, "detail": detail[:500]}), file=sys.stderr, flush=True)
+
+    def _reload_policy(self) -> None:
+        try:
+            raw = json.loads(self.settings.config_path.read_text(encoding="utf-8"))
+            policy = policy_mod.load(raw, self.settings.policy_path)
+        except (OSError, ValueError, TypeError) as exc:
+            if self._policy_error != str(exc):
+                self._policy_error = str(exc)
+                self._warn("policy_reload_failed", f"{type(exc).__name__}: {exc}; keeping the last good policy")
+            return
+        self._policy_error = None
+        self._apply_policy(policy)
+
+    def _apply_policy(self, policy: policy_mod.Policy) -> None:
+        wanted = (tuple(policy.allow_v4()), tuple(policy.allow_v6()))
+        if wanted != self._allow_synced:
+            try:
+                self.nft.sync_allowlist(list(wanted[0]), list(wanted[1]))
+                self._allow_synced = wanted
+                self._audit({"status": "shell_allowlist_synced", "allowlist": list(wanted[0] + wanted[1]),
+                             "dry_run": self.settings.dry_run})
+            except Exception as exc:  # old nft table without admin_allow, nft missing
+                self._warn("shell_allowlist_sync_failed", f"{type(exc).__name__}: {exc}")
+        self._process_releases(policy.release)
+        self.policy = policy
+
+    def _release_mark(self) -> str:
+        try:
+            return json.loads(self.release_mark_path.read_text(encoding="utf-8"))["at"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return ""
+
+    def _process_releases(self, releases) -> None:
+        mark = self._release_mark()
+        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=self.settings.expiry_seconds)).isoformat()
+        newest = mark
+        for address, at in sorted(releases, key=lambda item: item[1]):
+            if at <= mark or at < cutoff:
+                continue
+            self.risk.states.pop(address, None)
+            self.risk.counted = {k: v for k, v in self.risk.counted.items() if k[0] != address}
+            if address in self.web_entries:
+                self.web_entries.pop(address)
+                try:
+                    self._retry(lambda: self.nginx.update(self._active_web_profiles()))
+                    self._save_web_entries()
+                except Exception as exc:
+                    self._warn("release_nginx_failed", f"{address}: {exc}")
+            for set_name in ("ssh_redirect", "telnet_redirect"):
+                self.nft.delete(set_name, address)
+            if self.gate is not None:
+                self.gate.release(address)
+            self._audit({"status": "released", "source_ip": address, "requested_at": at,
+                         "dry_run": self.settings.dry_run})
+            newest = max(newest, at)
+        if newest != mark:
+            self.release_mark_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self.release_mark_path.with_suffix(".tmp")
+            temporary.write_text(json.dumps({"at": newest}) + "\n", encoding="utf-8")
+            os.replace(temporary, self.release_mark_path)
+
+    def _policy_caps(self, decision):
+        """Never-redirect networks and learning mode turn a redirect into monitor."""
+        if not decision.action.startswith("redirect_"):
+            return decision
+        if self.policy.never(decision.source_ip):
+            return replace(decision, action="monitor", profile="real", would_action=decision.action,
+                           reason=decision.reason + ";never_redirect:monitor")
+        if self.policy.learning_mode:
+            return replace(decision, action="monitor", profile="real", would_action=decision.action,
+                           reason=decision.reason + ";learning_mode:monitor")
+        return decision
+
+    DROP_WARN_RATIO = 0.01
+    DROP_REPORT_SECONDS = 300
+
+    def _capture_stats(self, raw: dict) -> None:
+        """Suricata 'stats' records: when it drops packets it is blind for that
+        traffic (and the gate lets requests through), so report it."""
+        capture = ((raw.get("stats") or {}).get("capture") or {})
+        try:
+            packets, drops = int(capture["kernel_packets"]), int(capture["kernel_drops"])
+        except (KeyError, TypeError, ValueError):
+            return
+        previous, self._last_stats = self._last_stats, (packets, drops)
+        if previous is None or packets < previous[0] or drops < previous[1]:
+            return  # first sample, or Suricata restarted and counters reset
+        new_packets, new_drops = packets - previous[0], drops - previous[1]
+        ratio = new_drops / (new_packets + new_drops) if new_packets + new_drops else 0.0
+        health = {"time": raw.get("timestamp"), "kernel_packets": packets, "kernel_drops": drops,
+                  "recent_drop_ratio": round(ratio, 5)}
+        try:
+            self.health_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self.health_path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(health) + "\n", encoding="utf-8")
+            os.replace(temporary, self.health_path)
+        except OSError:
+            pass
+        if ratio >= self.DROP_WARN_RATIO:
+            now = datetime.now(timezone.utc)
+            if self._last_drop_report is None or (now - self._last_drop_report).total_seconds() >= self.DROP_REPORT_SECONDS:
+                self._last_drop_report = now
+                self._audit({"status": "suricata_drops", **health})
+                self._warn("suricata_drops", json.dumps(health))
+
     MAX_ADAPTER_ATTEMPTS = 3
 
     def _skip(self, pending, reason: str, detail: str) -> None:
@@ -231,10 +350,13 @@ class DecisionEngine:
                                       "kept": dict(self.risk.thresholds)}), file=sys.stderr, flush=True)
             else:
                 self._threshold_error = None
+            self._reload_policy()
         decisions: list[dict] = []
         self.reconcile_web_redirects()
         for pending in self.reader.pending_records():
             raw = pending.record
+            if raw.get("event_type") == "stats":
+                self._capture_stats(raw)
             if raw.get("event_type") != "alert":
                 self.reader.commit(pending)
                 continue
@@ -247,12 +369,19 @@ class DecisionEngine:
                 continue
             previous_states = copy.deepcopy(self.risk.states)
             previous_seen = copy.deepcopy(self.risk.seen)
+            previous_counted = dict(self.risk.counted)
             key = (pending.inode, pending.offset)
             try:
                 decision = self.risk.decide(event)
                 if decision is None:
                     self.reader.commit(pending)
                     continue
+                decision = self._policy_caps(decision)
+                if self.gate is not None and not event.reply:
+                    # Before the (slow) Nginx reload, so a request still held by the gate
+                    # learns its verdict at once.
+                    host, _, port = event.flow.rpartition(" ")
+                    self.gate.record(flow_key(host, port), event.source_ip, decision.action)
                 payload = self._apply(decision)
                 self._audit(payload)
                 self.reader.commit(pending)
@@ -261,6 +390,7 @@ class DecisionEngine:
             except Exception as exc:
                 self.risk.states = previous_states
                 self.risk.seen = previous_seen
+                self.risk.counted = previous_counted
                 attempts = self._failures.get(key, 0) + 1
                 self._audit({"status": "error", "error": type(exc).__name__, "detail": str(exc),
                              "attempt": attempts, "dry_run": self.settings.dry_run})

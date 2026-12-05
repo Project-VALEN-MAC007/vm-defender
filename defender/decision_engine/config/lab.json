@@ -17,5 +17,11 @@
   "nft_family": "inet",
   "nft_table": "adaptive_defender",
   "bind_host": "127.0.0.1",
-  "bind_port": 9090
+  "bind_port": 9090,
+  "gate_port": 9191,
+  "gate_wait_ms": 200,
+  "policy_path": "policy.json",
+  "shell_allowlist": [],
+  "never_redirect": [],
+  "learning_mode": false
 }

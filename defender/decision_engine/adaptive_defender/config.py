@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from . import policy as policy_mod
+
 
 ALLOWED_ACTIONS = {"allow", "monitor", "redirect_web", "redirect_ssh", "redirect_telnet"}
 
@@ -32,6 +34,13 @@ class Settings:
     # Optional file the Dashboard may write. When present it overrides the
     # thresholds in the main config, so /etc can stay read-only for the Dashboard.
     thresholds_path: Path | None = None
+    # First-request gate (gate.py) Nginx asks before proxying; 0 disables it.
+    gate_port: int = 0
+    gate_wait_ms: int = 200
+    # Operator policy (policy.py): SSH/Telnet allowlist, never-redirect networks,
+    # learning mode, releases. policy_path is the Dashboard-writable override.
+    policy_path: Path | None = None
+    policy: policy_mod.Policy = policy_mod.Policy()
 
 
 def _path(value: Any, field: str, base: Path) -> Path:
@@ -87,6 +96,18 @@ def load_settings(path: str | Path) -> Settings:
         raise ValueError("unsupported web_profile")
     if not 1 <= expiry <= 86400:
         raise ValueError("expiry_seconds must be 1..86400")
+    policy_path = _path(raw["policy_path"], "policy_path", base) if raw.get("policy_path") is not None else None
+    try:
+        policy = policy_mod.load(raw, policy_path)
+    except (OSError, ValueError, TypeError):
+        # A broken Dashboard file must not stop the engine or threshold reloads;
+        # the engine reports it (policy_reload_failed) and uses the config values.
+        policy = policy_mod.load(raw, None)
+    gate_port, gate_wait = raw.get("gate_port", 0), raw.get("gate_wait_ms", 200)
+    if isinstance(gate_port, bool) or not isinstance(gate_port, int) or not 0 <= gate_port <= 65535:
+        raise ValueError("gate_port must be 0 (off) or a TCP port")
+    if isinstance(gate_wait, bool) or not isinstance(gate_wait, int) or not 10 <= gate_wait <= 2000:
+        raise ValueError("gate_wait_ms must be 10..2000")
     return Settings(
         eve_path=_path(raw.get("eve_path"), "eve_path", base),
         checkpoint_path=_path(raw.get("checkpoint_path"), "checkpoint_path", base),
@@ -104,4 +125,8 @@ def load_settings(path: str | Path) -> Settings:
         config_path=config_path,
         scan_only_signatures=frozenset(scan_only),
         thresholds_path=thresholds_path,
+        gate_port=gate_port,
+        gate_wait_ms=gate_wait,
+        policy_path=policy_path,
+        policy=policy,
     )

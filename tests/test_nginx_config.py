@@ -34,6 +34,18 @@ class NginxConfigTests(unittest.TestCase):
         # The access log records whether the prefilter decided the request.
         self.assertEqual(template.count('"prefilter":$trap_prefilter'), 2)
 
+    def test_same_server_header_and_error_pages_for_every_backend(self):
+        template = (PROJECT_ROOT / "defender/nginx/adaptive-honeypot.conf.template").read_text(encoding="utf-8")
+        # Server header normalised once, for real and honeypot alike.
+        self.assertIn("server_tokens off;", template)
+        self.assertIn("proxy_hide_header Server;", template)
+        self.assertIn("proxy_hide_header X-Powered-By;", template)
+        # Shared error pages wired in both attacker-facing servers (port 80 and the hop).
+        self.assertEqual(template.count("error_page 404 /__trap_err/404.html;"), 2)
+        self.assertEqual(template.count("error_page 403 /__trap_err/403.html;"), 2)
+        self.assertEqual(template.count("error_page 500 /__trap_err/500.html;"), 2)
+        self.assertEqual(template.count("location /__trap_err/ { internal; alias /etc/trap/nginx-errors/; }"), 2)
+
     def test_generated_example_uses_confirmed_backends(self):
         rendered = (PROJECT_ROOT / "defender/nginx/generated/adaptive-honeypot.http.conf").read_text(
             encoding="utf-8"

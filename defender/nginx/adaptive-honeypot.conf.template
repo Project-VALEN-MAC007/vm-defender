@@ -28,9 +28,35 @@ map $http_user_agent $trap_ua_risk {
     "~Nmap NSE"                              1;  # SID 2009359
 }
 
-map "$trap_uri_risk$trap_ua_risk" $trap_prefilter {
+# 2b) First-request gate: Nginx holds a risky request until Suricata has had a
+#     chance to inspect it and asks the Decision Engine (gate on 127.0.0.1:9191,
+#     auth_request below). If that request already got a redirect decision, it
+#     goes to the honeypot instead of the real web. Only GET/HEAD for static
+#     files without a query string skip the wait; plain pages still wait because
+#     attacks on a path (traversal, CVE URLs) often have no query string.
+#     If the gate is down Nginx does not wait (fail open). See docs/first-request-gate.md.
+map $request_method $trap_gate_method {
     default 1;
-    "00"    0;
+    GET     0;
+    HEAD    0;
+}
+map $uri $trap_gate_static {
+    default 0;
+    "~*\.(?:css|js|mjs|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|eot|mp4|webm|map)$" 1;
+}
+# Wait unless it is a GET/HEAD for a static file with no query string.
+map "$trap_gate_method$is_args$trap_gate_static" $trap_gate_needed {
+    default 1;
+    "01"    0;
+}
+map $trap_gate_verdict $trap_gate_hit {
+    default  0;
+    honeypot 1;
+}
+
+map "$trap_uri_risk$trap_ua_risk$trap_gate_hit" $trap_prefilter {
+    default 1;
+    "000"   0;
 }
 
 # 3) Final profile: an IP decision always wins; otherwise a prefilter hit sends
@@ -52,15 +78,44 @@ map $adaptive_profile $adaptive_backend {
 log_format adaptive_json escape=json '{"timestamp":"$time_iso8601",'
   '"source_ip":"$remote_addr","forwarded_for":"$proxy_add_x_forwarded_for",'
   '"protocol":"$scheme","profile":"$adaptive_profile","prefilter":$trap_prefilter,'
+  '"gate":"$trap_gate_verdict","gate_ms":"$trap_gate_ms",'
   '"status":$status,"request":"$request","upstream":"$upstream_addr"}';
+
+# 4) Flood limits, per client address, on the two public listeners. They keep one
+#    source from holding many requests in the gate or drowning Suricata (a
+#    common way to make an IDS drop packets and miss the real attack).
+#    The HTTPS inspection hop is not limited again: it only receives what the
+#    edge already accepted.
+limit_req_zone $binary_remote_addr zone=trap_req:20m rate=20r/s;
+limit_conn_zone $binary_remote_addr zone=trap_conn:20m;
+limit_req_status 429;
+limit_conn_status 429;
+
+# 5) Same headers and error pages whichever backend answered: a different Server
+#    header, X-Powered-By or 404 page after a redirect tells the attacker it is
+#    now a honeypot. Nginx replaces the upstream Server with its own, no version,
+#    so real and honeypot both show "nginx". To match the real server EXACTLY
+#    (e.g. "nginx/1.28.3 (Ubuntu)") install the headers-more module and add, here,
+#      more_set_headers "Server: <value from tools/capture_real_fingerprint.py>";
+#    See defender/nginx/README.md.
+server_tokens off;
+proxy_hide_header Server;
+proxy_hide_header X-Powered-By;
+proxy_hide_header X-AspNet-Version;
+proxy_hide_header X-Generator;
 
 # HTTP (port 80) is routed like HTTPS: low risk -> real web, risky -> honeypot.
 server {
     listen __OUTER_IP__:80;
     server_name defender.lab;
+    limit_req zone=trap_req burst=60 nodelay;
+    limit_conn trap_conn 40;
     access_log /var/log/nginx/adaptive_access.json adaptive_json;
 
     location / {
+        auth_request /__trap_gate;
+        auth_request_set $trap_gate_verdict $upstream_http_x_trap_verdict;
+        auth_request_set $trap_gate_ms $upstream_http_x_trap_gate_ms;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Real-Port $remote_port;
@@ -71,8 +126,33 @@ server {
         proxy_connect_timeout 5s;
         proxy_read_timeout 30s;
         proxy_intercept_errors on;
+        # Shared error pages: real and honeypot return byte-identical bodies.
+        error_page 403 /__trap_err/403.html;
+        error_page 404 /__trap_err/404.html;
+        error_page 500 /__trap_err/500.html;
         error_page 502 503 504 = @backend_unavailable;
         proxy_pass $adaptive_backend;
+    }
+
+    # First-request gate (see the maps at the top). Fails open: any error or
+    # timeout from the gate lets the request continue on its normal route.
+    location = /__trap_gate {
+        internal;
+        if ($trap_gate_needed = 0) { return 204; }
+        if ($adaptive_ip_profile != "real") { return 204; }
+        proxy_pass http://127.0.0.1:9191/check;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Trap-Flow "$realip_remote_addr $realip_remote_port";
+        proxy_set_header X-Trap-Client $remote_addr;
+        proxy_connect_timeout 50ms;
+        proxy_read_timeout 1s;
+        proxy_intercept_errors on;
+        error_page 500 502 503 504 = @trap_gate_open;
+    }
+
+    location @trap_gate_open {
+        return 204;
     }
 
     location @backend_unavailable {
@@ -80,6 +160,10 @@ server {
         add_header Cache-Control no-store always;
         return 503 '{"status":"backend_unavailable","profile":"$adaptive_profile"}';
     }
+
+    # Captured copies of the REAL server's error pages (tools/capture_real_fingerprint.py).
+    # A 404/403/500 from the honeypot is replaced with the same body as the real site.
+    location /__trap_err/ { internal; alias /etc/trap/nginx-errors/; }
 }
 
 # HTTPS (port 443). Suricata on the outer interface sees only TLS, so the
@@ -91,6 +175,7 @@ server {
 log_format adaptive_json_tls escape=json '{"timestamp":"$time_iso8601",'
   '"source_ip":"$remote_addr","forwarded_for":"$proxy_add_x_forwarded_for",'
   '"protocol":"https","profile":"$adaptive_profile","prefilter":$trap_prefilter,'
+  '"gate":"$trap_gate_verdict","gate_ms":"$trap_gate_ms",'
   '"status":$status,"request":"$request","upstream":"$upstream_addr"}';
 
 server {
@@ -98,6 +183,8 @@ server {
     server_name defender.lab;
     ssl_certificate __LAB_CERT_PATH__;
     ssl_certificate_key __LAB_KEY_PATH__;
+    limit_req zone=trap_req burst=60 nodelay;
+    limit_conn trap_conn 40;
     access_log /var/log/nginx/adaptive_tls_edge.json adaptive_json_tls;
 
     location / {
@@ -125,6 +212,9 @@ server {
     access_log /var/log/nginx/adaptive_access.json adaptive_json_tls;
 
     location / {
+        auth_request /__trap_gate;
+        auth_request_set $trap_gate_verdict $upstream_http_x_trap_verdict;
+        auth_request_set $trap_gate_ms $upstream_http_x_trap_gate_ms;
         proxy_set_header Host $host;
         proxy_set_header X-Trap-Client-IP "";
         proxy_set_header X-Trap-Client-Port "";
@@ -137,8 +227,32 @@ server {
         proxy_connect_timeout 5s;
         proxy_read_timeout 30s;
         proxy_intercept_errors on;
+        error_page 403 /__trap_err/403.html;
+        error_page 404 /__trap_err/404.html;
+        error_page 500 /__trap_err/500.html;
         error_page 502 503 504 = @backend_unavailable_tls;
         proxy_pass $adaptive_backend;
+    }
+
+    # First-request gate (see the maps at the top). Fails open: any error or
+    # timeout from the gate lets the request continue on its normal route.
+    location = /__trap_gate {
+        internal;
+        if ($trap_gate_needed = 0) { return 204; }
+        if ($adaptive_ip_profile != "real") { return 204; }
+        proxy_pass http://127.0.0.1:9191/check;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Trap-Flow "$realip_remote_addr $realip_remote_port";
+        proxy_set_header X-Trap-Client $remote_addr;
+        proxy_connect_timeout 50ms;
+        proxy_read_timeout 1s;
+        proxy_intercept_errors on;
+        error_page 500 502 503 504 = @trap_gate_open;
+    }
+
+    location @trap_gate_open {
+        return 204;
     }
 
     location @backend_unavailable_tls {
@@ -146,4 +260,6 @@ server {
         add_header Cache-Control no-store always;
         return 503 '{"status":"backend_unavailable","profile":"$adaptive_profile"}';
     }
+
+    location /__trap_err/ { internal; alias /etc/trap/nginx-errors/; }
 }

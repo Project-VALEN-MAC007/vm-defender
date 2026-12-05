@@ -45,6 +45,22 @@ SNARE ส่งคำขอให้ TANNER วิเคราะห์ภาย
 Template ส่ง `X-Real-Port` และ `X-Forwarded-Port` เพิ่ม เพื่อให้ decoy บันทึกพอร์ตต้นทางและปลายทางได้
 decoy จะเชื่อ header เหล่านี้เฉพาะเมื่อ peer อยู่ใน `web.trusted_proxies` ของ `rabbit-hole.json`
 
+## header, หน้า error และการจำกัดคำขอ
+
+ทุกคำตอบออกทาง Nginx ของ Defender ด่านเดียว จึงทำให้เว็บจริงกับ Honeypot เหมือนกันได้ที่นี่
+
+- `server_tokens off` และซ่อน `Server`, `X-Powered-By`, `X-AspNet-Version`, `X-Generator` ของทุก backend
+  ทั้งเว็บจริงและ Honeypot จึงตอบ `Server: nginx` เหมือนกัน
+- **ให้ตรงกับเครื่องจริงเป๊ะ** (เช่น `nginx/1.28.3 (Ubuntu)`): ติดตั้ง headers-more
+  (`apt install libnginx-mod-http-headers-more-filter`) แล้วเพิ่มในหัวข้อ 5 ของ template
+  `more_set_headers "Server: <ค่าที่ได้จาก tools/capture_real_fingerprint.py>";`
+- **หน้า error เหมือนกัน:** 403/404/500 ของทุก backend ถูกแทนด้วยไฟล์ใน `/etc/trap/nginx-errors/`
+  เติมไฟล์จากเครื่องจริงด้วย `sudo python3 tools/capture_real_fingerprint.py --real http://<เว็บจริง>:8080`
+  (ต้องมี `403.html`, `404.html`, `500.html` ครบ ไม่งั้น Nginx จะตอบหน้า default ของตัวเองซึ่งเป็นจุดสังเกต)
+  ข้อแลกเปลี่ยน: 404/403/500 ที่แอปจริงตอบเองก็จะถูกแทนด้วยหน้านี้ ถ้าแอปเป็น API ที่ต้องการ body เดิม ให้เอา
+  `error_page 403/404/500` ออกจาก `location /`
+- `limit_req` 20 คำขอ/วินาที (burst 60) และ `limit_conn` 40 ต่อ IP ที่ขอบ HTTP และ HTTPS
+
 ## ขั้นตอนตรวจสอบ
 
 ```bash
@@ -69,10 +85,14 @@ Suricata แจ้งเตือนและ Decision Engine ตัดสิน
 prefilter ให้ Nginx ดูเนื้อหาของคำขอเองก่อน proxy ถ้า URL หรือ User-Agent ตรงรูปแบบ
 ที่อันตรายในตัว คำขอนั้นจะไป `__PREFILTER_PROFILE__` ทันทีตั้งแต่ครั้งแรก
 
+นอกจากรูปแบบคงที่ Nginx ยังถาม first-request gate ของ Decision Engine (`auth_request`)
+ว่า Suricata แจ้งเตือนคำขอนี้แล้วหรือยัง รอไม่เกิน 200 ms ถ้าได้ `honeypot` คำขอนี้ก็ใช้เส้นทาง
+เดียวกับ prefilter ดู [docs/first-request-gate.md](../../docs/first-request-gate.md)
+
 ลำดับการตัดสินใจ:
 
 1. IP อยู่ใน map ของ Decision Engine → ใช้ profile นั้นเสมอ
-2. ไม่อยู่ใน map แต่คำขอตรง prefilter → ไป honeypot เฉพาะคำขอนั้น
+2. ไม่อยู่ใน map แต่คำขอตรง prefilter หรือ gate ตอบ `honeypot` → ไป honeypot เฉพาะคำขอนั้น
 3. ไม่เข้าทั้งสองข้อ → `real`
 
 รูปแบบที่ใช้ลอกมาจากกฎ ET Open ที่ Decision Engine redirect ได้จาก alert เดียวอยู่แล้ว
