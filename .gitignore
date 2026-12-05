@@ -43,3 +43,4 @@ work/
 webapp/acme-backup/
 # Captured snapshot of a third-party site (contains staff photos/content)
 webapp/site/
+defender/decision_engine/config/policy.json

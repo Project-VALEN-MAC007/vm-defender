@@ -19,7 +19,8 @@ from .data_store import JsonlTail, alert_transform, decision_transform
 from .metrics import calculate
 from .security import LoginLimiter, Session, SessionStore, UserStore, append_security_audit, verify_password
 from .scope import (DashboardState, RuleStore, honeypot_transform, sessions_from_events,
-                    extend_analytics, event_notifications, report_csv, threshold_config, stamp)
+                    extend_analytics, event_notifications, report_csv, threshold_config, stamp,
+                    policy_config, release_ip)
 from .web_deploy import AgentError, CloneJobs, DeployClient
 from .rabbit import RabbitHoleService, log_rows as rabbit_log_rows, rabbit_transform
 from ..validation.deploy import staged_deploy
@@ -242,6 +243,12 @@ def notifications(rows: list[dict], alerts: list[dict], status: dict) -> list[di
         if state not in {"active", "unknown"}:
             notes.append({"level": "warning", "title": f"บริการ {name} มีสถานะ {state}",
                           "detail": "ตรวจสอบความพร้อมของระบบก่อนใช้งานจริง"})
+    drops = [row for row in rows if row.get("status") == "suricata_drops"]
+    if drops:
+        latest = drops[0]
+        notes.append({"level": "high", "title": "Suricata ทิ้ง packet ตรวจไม่ครบ",
+                      "detail": f"{float(latest.get('recent_drop_ratio') or 0) * 100:.1f}% ช่วงล่าสุด "
+                                "อาจมีคนยิง traffic ท่วมเพื่อหลบการตรวจ"})
     redirects = [row for row in rows if "redirect" in str(row.get("action", ""))]
     if redirects:
         latest = redirects[0]
@@ -549,7 +556,8 @@ def handler_factory(audit_path: Path | None = None, status_path: Path | None = N
                     self._send_json(payload)
             elif route == "/api/notifications.json":
                 self._send_json(notifications(runtime.decisions(), runtime.alerts(), runtime.status()))
-            elif route in {"/api/events.json", "/api/reports.csv", "/api/honeypot.json", "/api/capabilities.json", "/api/thresholds.json", "/api/rule-backups.json", "/api/candidates.json"}:
+            elif route in {"/api/events.json", "/api/reports.csv", "/api/honeypot.json", "/api/capabilities.json", "/api/thresholds.json", "/api/rule-backups.json", "/api/candidates.json",
+                           "/api/policy.json"}:
                 self._scope_get(route, query, user)
             elif route.startswith("/api/rabbit-hole"):
                 self._rabbit_get(route, query, user)
@@ -611,13 +619,14 @@ def handler_factory(audit_path: Path | None = None, status_path: Path | None = N
                            "/api/rabbit-hole/scenario/save", "/api/rabbit-hole/scenario/delete"}:
                 if self._has_role(user, "master_admin"):
                     self._rabbit_scenario(route, user)
-            elif route in {"/api/events/update", "/api/logs/flush", "/api/thresholds", "/api/rules/change", "/api/candidates/save", "/api/candidates/approve"}:
+            elif route in {"/api/events/update", "/api/logs/flush", "/api/thresholds", "/api/rules/change", "/api/candidates/save", "/api/candidates/approve",
+                           "/api/policy", "/api/release-ip"}:
                 self._scope_post(route, user)
             else:
                 self.send_error(404)
 
         def _scope_get(self, route, query, user):
-            if route in {"/api/thresholds.json", "/api/rule-backups.json", "/api/candidates.json"} and not self._has_role(user, "master_admin"):
+            if route in {"/api/thresholds.json", "/api/rule-backups.json", "/api/candidates.json", "/api/policy.json"} and not self._has_role(user, "master_admin"):
                 return
             try:
                 if route == "/api/events.json":
@@ -634,6 +643,8 @@ def handler_factory(audit_path: Path | None = None, status_path: Path | None = N
                                      "flush_requires_totp": True})
                 elif route == "/api/thresholds.json":
                     self._send_json(threshold_config(settings.engine_config_path))
+                elif route == "/api/policy.json":
+                    self._send_json(policy_config(settings.engine_config_path))
                 elif route == "/api/rule-backups.json":
                     self._send_json({"items": runtime.rules.backups()})
                 elif route == "/api/candidates.json":
@@ -825,6 +836,10 @@ def handler_factory(audit_path: Path | None = None, status_path: Path | None = N
                     result = {"ok": True}
                 elif route == "/api/thresholds":
                     result = threshold_config(settings.engine_config_path, payload)
+                elif route == "/api/policy":
+                    result = policy_config(settings.engine_config_path, payload)
+                elif route == "/api/release-ip":
+                    result = release_ip(settings.engine_config_path, payload.get("ip"))
                 elif route == "/api/rules/change":
                     if not runtime.rules.editable:
                         self._send_json({"error": "live_rule_edit_requires_deployment_helper"}, 409)
@@ -865,7 +880,8 @@ def handler_factory(audit_path: Path | None = None, status_path: Path | None = N
                 return
             append_security_audit(settings.security_audit_path, route[5:],
                                   self.client_address[0], user["username"],
-                                  {"action": payload.get("action"), "target": payload.get("id") or payload.get("sid")})
+                                  {"action": payload.get("action"),
+                                   "target": payload.get("id") or payload.get("sid") or payload.get("ip")})
             self._send_json(result)
 
         def _create_user(self, actor: dict) -> None:

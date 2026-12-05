@@ -152,6 +152,15 @@
                   <label>ชื่อบัญชีผู้ดูแล<input id="rh-org-admin_user" maxlength="32" required></label>
                   <label>ชื่อฐานข้อมูล<input id="rh-org-db_name" maxlength="32" required></label>
                   <label>Subnet ภายใน (3 ส่วนแรก)<input id="rh-org-internal_subnet" placeholder="10.20.0" required></label>
+                  <label>ประเภทองค์กร (ชุดไฟล์ลวง)<select id="rh-org-industry">
+                    <option value="general">ทั่วไป</option>
+                    <option value="hospital">โรงพยาบาล</option>
+                    <option value="bank">ธนาคาร / สหกรณ์ออมทรัพย์</option>
+                    <option value="university">มหาวิทยาลัย</option>
+                    <option value="ecommerce">ร้านค้าออนไลน์ / อีคอมเมิร์ซ</option>
+                    <option value="factory">โรงงานอุตสาหกรรม</option>
+                    <option value="corporate">บริษัท / สำนักงาน</option>
+                  </select></label>
                 </div>
                 <div class="settings-grid">
                   <label>ความลึกสูงสุด<input id="rh-limit-max_depth" type="number" min="1" max="10" required></label>
@@ -235,9 +244,17 @@
 
         <section id="rules" class="view">
 <div class="card"><div class="card-head"><h3 class="card-title">เกณฑ์คะแนน Decision Engine</h3><span class="pill info">Master Admin</span></div><div class="card-body"><form id="threshold-form" class="threshold-grid"><label>คะแนนเฝ้าระวัง<input id="threshold-monitor" type="number" min="0" max="99" step="0.1" required></label><label>คะแนนส่งไป Honeypot<input id="threshold-redirect" type="number" min="1" max="100" step="0.1" required></label><button type="submit">บันทึกเกณฑ์</button></form><p id="threshold-result" class="data-note" role="status"></p></div></div>
+<div class="card"><div class="card-head"><h3 class="card-title">นโยบาย SSH/Telnet และการส่งไป Honeypot</h3><span class="pill info">Master Admin</span></div><div class="card-body">
+<form id="policy-form" class="policy-grid" style="display:grid;gap:12px">
+<label>IP ที่เข้า SSH/Telnet เครื่องจริงได้ (บรรทัดละรายการ เช่น 203.0.113.10 หรือ 198.51.100.0/24) ที่เหลือทั้งหมดไป Cowrie ตั้งแต่ครั้งแรก<textarea id="policy-allow" rows="4" class="mono-input" spellcheck="false"></textarea></label>
+<label>IP หรือวงที่ห้ามส่งไป Honeypot (NAT ที่มีผู้ใช้จริงหลายคน) ระบบจะเฝ้าระวังอย่างเดียว<textarea id="policy-never" rows="3" class="mono-input" spellcheck="false"></textarea></label>
+<label style="display:flex;gap:8px;align-items:center"><input id="policy-learning" type="checkbox">โหมดเรียนรู้: ให้คะแนนและบันทึกตามปกติ แต่ยังไม่ส่งใครไป Honeypot (ใช้ช่วงแรกหลังเปลี่ยนกฎ)</label>
+<div><button type="submit">บันทึกนโยบาย</button></div></form>
+<form id="release-form" class="threshold-grid" style="margin-top:16px"><label>ปลด IP ออกจาก Honeypot ทันที<input id="release-ip" class="mono-input" placeholder="192.0.2.10" required></label><button type="submit" class="secondary">ปลด IP</button></form>
+<p id="policy-result" class="data-note" role="status"></p></div></div>
 <p id="rule-mode" class="data-note"></p>
 <div class="grid two scope-gap">
-<div class="card"><div class="card-head"><h3 class="card-title">กฎตรวจจับ Suricata</h3><div class="split-actions"><span class="pill info" id="rules-count"></span><button id="rule-new" class="tonal">เพิ่มกฎ</button></div></div><div class="table-wrap"><table class="rules-table"><thead><tr><th>SID</th><th>ระดับ</th><th>กฎตรวจจับ</th><th>สถานะ</th><th>จัดการ</th></tr></thead><tbody id="rules-body"></tbody></table></div></div>
+<div class="card"><div class="card-head"><h3 class="card-title">กฎตรวจจับ Suricata</h3><div class="split-actions"><input id="rules-search" type="search" placeholder="ค้นหา SID / ชื่อกฎ / classtype" aria-label="ค้นหากฎ" style="min-width:220px"><span class="pill info" id="rules-count"></span><button id="rule-new" class="tonal">เพิ่มกฎ</button></div></div><div class="table-wrap"><table class="rules-table"><thead><tr><th>SID</th><th>ระดับ</th><th>กฎตรวจจับ</th><th>สถานะ</th><th>จัดการ</th></tr></thead><tbody id="rules-body"></tbody></table></div></div>
 <div class="card"><div class="card-head"><h3 class="card-title" id="rule-editor-title">เพิ่มกฎใหม่</h3></div><div class="card-body"><form id="rule-editor-form" class="form-grid"><input id="rule-sid" type="hidden"><label>รายละเอียดกฎ<textarea id="rule-text" required placeholder='alert http ... (msg:"..."; classtype:web-application-attack; sid:9901001; rev:1;)'></textarea></label><div class="form-actions"><button id="rule-save">บันทึกและสำรองกฎเดิม</button></div><p id="rule-error" class="error" role="status"></p></form><hr><div class="restore-row"><label>ชุดสำรองกฎ<select id="rule-backups"></select></label><button id="rule-restore" class="secondary">คืนค่ากฎ</button></div></div></div>
 </div><div class="grid two scope-gap">
 <div class="card"><div class="card-head"><h3 class="card-title">ตรวจสอบกฎที่เสนอ</h3></div><div class="card-body"><div class="form-grid"><label>รหัสกฎ<input id="candidate-id" placeholder="http-probe-001"></label><label>เวอร์ชัน<input id="candidate-version" placeholder="1.0.0"></label><label>หลักฐานเหตุการณ์<input id="candidate-evidence" placeholder="อ้างอิง Log / Session / รายงานทดสอบ"></label><label>ความเชื่อมั่น<input id="candidate-confidence" type="number" min="0" max="1" step="0.01" placeholder="0.00–1.00"></label><label>SID<input id="candidate-sid" type="number"></label><label>รายละเอียดกฎ<textarea id="candidate-rule"></textarea></label><div class="form-actions"><button id="clear-candidate" type="button" class="text">ล้างฟอร์ม</button><button id="validate-rule" type="button" class="secondary">ตรวจสอบกฎ</button><button id="deploy-rule" type="button">ส่งเข้าคิวอนุมัติ</button></div><p id="candidate-result" class="pill info">รอข้อมูลกฎ</p><p class="data-note">ผลทดสอบใช้ Baseline ที่กำหนดไว้ การทดสอบ Suricata บนเครื่องจริงเป็นขั้นตอนก่อน Deploy</p></div></div></div>

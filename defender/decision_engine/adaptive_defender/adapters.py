@@ -81,3 +81,32 @@ class NftSetAdapter:
         if not self.dry_run:
             subprocess.run(command, check=True, capture_output=True, text=True)
         return command
+
+    def delete(self, set_name: str, address: str) -> list[str]:
+        """Take an address out of a redirect set; an address that is not there is fine."""
+        if set_name not in {"ssh_redirect", "telnet_redirect"}:
+            raise ValueError("unsupported nft set")
+        if ipaddress.ip_address(address).version != 4:
+            return []
+        command = ["nft", "delete", "element", self.family, self.table, set_name, "{", address, "}"]
+        if not self.dry_run:
+            subprocess.run(command, check=False, capture_output=True, text=True)
+        return command
+
+    def allowlist_script(self, v4: list[str], v6: list[str]) -> str:
+        """One nft transaction: admins never see a moment with an empty allowlist."""
+        lines = []
+        for name, items, version in (("admin_allow", v4, 4), ("admin_allow6", v6, 6)):
+            for item in items:
+                if ipaddress.ip_network(item).version != version:
+                    raise ValueError("allowlist address family mismatch")
+            lines.append(f"flush set {self.family} {self.table} {name}")
+            if items:
+                lines.append(f"add element {self.family} {self.table} {name} {{ {', '.join(items)} }}")
+        return "\n".join(lines) + "\n"
+
+    def sync_allowlist(self, v4: list[str], v6: list[str]) -> str:
+        script = self.allowlist_script(v4, v6)
+        if not self.dry_run:
+            subprocess.run(["nft", "-f", "-"], input=script, check=True, capture_output=True, text=True)
+        return script

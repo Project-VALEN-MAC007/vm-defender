@@ -4,12 +4,30 @@
 # __COWRIE_IP__:__COWRIE_PORT__ = Cowrie SSH (10.10.10.2:2222)
 # __TELNET_IP__:__TELNET_PORT__ = Cowrie Telnet (10.10.10.2:2223). defender/telnet is a local test stub only.
 # __PRODUCTION_IP__ = Real (production) server (10.10.10.3): SSH 22 and Telnet 23
-# for every source that is not in a redirect set. Redirect rules come first;
-# the first matching dnat wins, so a risky source never reaches production.
+#
+# SSH/Telnet allowlist: only addresses in admin_allow (admins, the company VPN)
+# reach the REAL server. Every other address goes to Cowrie from its FIRST
+# connection, so an attacker never touches the real server. An allowlisted
+# address that the Decision Engine flags (ssh_redirect / telnet_redirect) is
+# still sent to Cowrie. The Decision Engine fills admin_allow / admin_allow6
+# from shell_allowlist (engine config or the Dashboard policy file) at start
+# and whenever it changes. Empty allowlist = everyone goes to Cowrie; the
+# management NIC is not affected, so the operator is never locked out.
+#
 # No source NAT: Cowrie and the production server must see the client's real
 # IP. Both route the outer network back through the Defender instead
 # (192.168.56.0/24 via 10.10.10.1; see defender/network/topology.md).
 table inet adaptive_defender {
+    set admin_allow {
+        type ipv4_addr
+        flags interval
+    }
+
+    set admin_allow6 {
+        type ipv6_addr
+        flags interval
+    }
+
     set ssh_redirect {
         type ipv4_addr
         flags timeout
@@ -24,12 +42,25 @@ table inet adaptive_defender {
 
     chain prerouting {
         type nat hook prerouting priority dstnat; policy accept;
+        # Flagged sources first (the first matching dnat wins).
         iifname "__OUTER_INTERFACE__" ip saddr @ssh_redirect tcp dport 22 \
             dnat ip to __COWRIE_IP__:__COWRIE_PORT__
         iifname "__OUTER_INTERFACE__" ip saddr @telnet_redirect tcp dport 23 \
             dnat ip to __TELNET_IP__:__TELNET_PORT__
-        iifname "__OUTER_INTERFACE__" tcp dport 22 dnat ip to __PRODUCTION_IP__:22
-        iifname "__OUTER_INTERFACE__" tcp dport 23 dnat ip to __PRODUCTION_IP__:23
+        # Allowlisted admins reach the real server.
+        iifname "__OUTER_INTERFACE__" ip saddr @admin_allow tcp dport 22 dnat ip to __PRODUCTION_IP__:22
+        iifname "__OUTER_INTERFACE__" ip saddr @admin_allow tcp dport 23 dnat ip to __PRODUCTION_IP__:23
+        # Everyone else: Cowrie from the first connection.
+        iifname "__OUTER_INTERFACE__" tcp dport 22 dnat ip to __COWRIE_IP__:__COWRIE_PORT__
+        iifname "__OUTER_INTERFACE__" tcp dport 23 dnat ip to __TELNET_IP__:__TELNET_PORT__
+    }
+
+    chain input {
+        type filter hook input priority filter; policy accept;
+        # IPv6 SSH/Telnet cannot be DNATed to the IPv4 lab. Without this rule it
+        # would reach the Defender's own sshd. Allowlisted admins keep access.
+        iifname "__OUTER_INTERFACE__" meta nfproto ipv6 tcp dport { 22, 23 } \
+            ip6 saddr != @admin_allow6 counter drop comment "ipv6 shell not allowlisted"
     }
 
     chain forward {
@@ -41,6 +72,6 @@ table inet adaptive_defender {
         iifname "__OUTER_INTERFACE__" oifname "__INNER_INTERFACE__" \
             ip daddr __TELNET_IP__ tcp dport __TELNET_PORT__ ct status dnat accept
         iifname "__OUTER_INTERFACE__" oifname "__INNER_INTERFACE__" \
-            ip daddr __PRODUCTION_IP__ tcp dport { 22, 23 } ct status dnat accept
+            ip daddr __PRODUCTION_IP__ tcp dport { 22, 23 } ip saddr @admin_allow ct status dnat accept
     }
 }

@@ -338,6 +338,63 @@ class RuleStore:
             return {"ok": True, "backup": backup, "activation": "pending"}
 
 
+def _policy_target(path, config):
+    target = config.get("policy_path")
+    if not target:
+        return None
+    target = Path(target)
+    return target if target.is_absolute() else (path.parent / target).resolve()
+
+
+def policy_config(path, payload=None):
+    """Read or change the operator policy (SSH/Telnet allowlist, never-redirect
+    networks, learning mode). Same rules as thresholds: with ``policy_path``
+    only that file under /var/lib/trap is written; otherwise the engine config."""
+    from defender.decision_engine.adaptive_defender import policy as policy_mod
+    if not path or not path.is_file():
+        raise ValueError("engine_config_missing")
+    config = json.loads(path.read_text(encoding="utf-8"))
+    target = _policy_target(path, config)
+    current = policy_mod.load(config, target)
+    if payload is not None:
+        changes = {key: payload[key] for key in ("shell_allowlist", "never_redirect", "learning_mode") if key in payload}
+        updated = policy_mod.parse(changes, current)  # ValueError on bad input
+        stored = {"shell_allowlist": [str(n) for n in updated.shell_allowlist],
+                  "never_redirect": [str(n) for n in updated.never_redirect],
+                  "learning_mode": updated.learning_mode,
+                  "release": [{"ip": ip, "at": at} for ip, at in updated.release]}
+        if target is not None:
+            atomic_text(target, json.dumps(stored, indent=2) + "\n")
+        else:
+            config.update({k: stored[k] for k in ("shell_allowlist", "never_redirect", "learning_mode")})
+            atomic_text(path, json.dumps(config, indent=2) + "\n")
+        current = updated
+    data = current.public()
+    data["writable"] = target is not None or path.is_file()
+    return data
+
+
+def release_ip(path, address):
+    """Ask the engine to take an address out of the honeypot now."""
+    from defender.decision_engine.adaptive_defender import policy as policy_mod
+    import ipaddress
+    address = str(ipaddress.ip_address(str(address or "").strip()))  # ValueError when invalid
+    if not path or not path.is_file():
+        raise ValueError("engine_config_missing")
+    config = json.loads(path.read_text(encoding="utf-8"))
+    target = _policy_target(path, config)
+    if target is None:
+        raise ValueError("policy_path_required_for_release")
+    current = policy_mod.load(config, target)
+    now = datetime.now(timezone.utc).isoformat()
+    entries = [{"ip": ip, "at": at} for ip, at in current.release][-(policy_mod.MAX_RELEASES - 1):]
+    entries.append({"ip": address, "at": now})
+    stored = current.public()
+    stored["release"] = entries
+    atomic_text(target, json.dumps(stored, indent=2) + "\n")
+    return {"ok": True, "ip": address, "requested_at": now}
+
+
 def threshold_config(path, payload=None):
     """Read or change the Decision Engine thresholds.
 

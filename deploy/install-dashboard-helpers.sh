@@ -19,6 +19,7 @@ SURICATA_CONF="${SURICATA_CONF:-/etc/suricata/suricata.yaml}"
 APPLY_DIR=/var/lib/trap/rules
 ENGINE_STATE=/var/lib/trap/engine
 THRESHOLDS="$ENGINE_STATE/thresholds.json"
+POLICY="$ENGINE_STATE/policy.json"
 DASH_USER="${DASH_USER:-trap-dashboard}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 UPDATE_RULES=0
@@ -33,6 +34,9 @@ id "$DASH_USER" >/dev/null 2>&1 || { echo "missing user: $DASH_USER" >&2; exit 1
 
 echo "== state directories"
 install -d -o "$DASH_USER" -g "$DASH_USER" -m 0750 "$APPLY_DIR" "$ENGINE_STATE"
+# Shared Nginx error pages (served to attacker and real client alike). Fill with
+# tools/capture_real_fingerprint.py so a honeypot 404/403/500 matches the real site.
+install -d -m 0755 /etc/trap/nginx-errors
 
 echo "== back up configs (*.bak.$STAMP)"
 cp -p "$DASH_CONF" "$DASH_CONF.bak.$STAMP"
@@ -52,12 +56,17 @@ os.chown(tmp, os.stat(path).st_uid, os.stat(path).st_gid)
 os.replace(tmp, path)
 PY
 
-echo "== engine config: thresholds_path, scan_only_signatures; seed thresholds file"
-python3 - "$ENGINE_CONF" "$THRESHOLDS" <<'PY'
+echo "== engine config: thresholds_path, policy_path, scan_only_signatures; seed thresholds/policy files"
+python3 - "$ENGINE_CONF" "$THRESHOLDS" "$POLICY" <<'PY'
 import json, os, sys
-path, thresholds_path = sys.argv[1], sys.argv[2]
+path, thresholds_path, policy_path = sys.argv[1], sys.argv[2], sys.argv[3]
 config = json.load(open(path, encoding="utf-8"))
 config["thresholds_path"] = thresholds_path
+config["policy_path"] = policy_path
+if not os.path.exists(policy_path):
+    with open(policy_path, "w", encoding="utf-8") as stream:
+        # Empty file keys = the engine config values (shell_allowlist, never_redirect, learning_mode).
+        json.dump({}, stream); stream.write("\n")
 config.setdefault("scan_only_signatures", [2017616])
 tmp = path + ".tmp"
 with open(tmp, "w", encoding="utf-8") as stream:
@@ -69,7 +78,7 @@ if not os.path.exists(thresholds_path):
     with open(thresholds_path, "w", encoding="utf-8") as stream:
         json.dump({"thresholds": config["thresholds"]}, stream, indent=2); stream.write("\n")
 PY
-chown "$DASH_USER:$DASH_USER" "$THRESHOLDS"; chmod 0640 "$THRESHOLDS"
+chown "$DASH_USER:$DASH_USER" "$THRESHOLDS" "$POLICY"; chmod 0640 "$THRESHOLDS" "$POLICY"
 
 echo "== rule apply units"
 sed -e "s#/opt/trap#$TRAP_ROOT#g" \
