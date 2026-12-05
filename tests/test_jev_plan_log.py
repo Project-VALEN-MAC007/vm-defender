@@ -36,7 +36,7 @@ class JevPlanLogTests(unittest.TestCase):
     def test_default_log_path_follows_the_plan_file(self):
         self.assertEqual(self.config.plan_log_path, self.root / "plan-log.jsonl")
         prod = load(write_config(self.root, web={"plan_path": "/var/lib/trap/rabbit-hole-plan.json"}))
-        self.assertEqual(str(prod.plan_log_path), "/var/log/trap/rabbit-hole-plan.jsonl")
+        self.assertEqual(prod.plan_log_path.as_posix(), "/var/log/trap/rabbit-hole-plan.jsonl")
         custom = load(write_config(self.root, web={"plan_log_path": "logs/jev.jsonl"}))
         self.assertEqual(custom.plan_log_path, self.root / "logs/jev.jsonl")
 

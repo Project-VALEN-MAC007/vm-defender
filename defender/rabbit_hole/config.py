@@ -220,10 +220,11 @@ class RabbitConfig:
         configured = self.web.get("plan_log_path")
         if configured:
             return self.resolve(configured)
-        plan = self.plan_path
-        if plan.is_absolute() and str(plan).startswith("/var/lib/trap/"):
+        # Decide on the configured text, not the resolved Path: on Windows "/var/lib/trap/..."
+        # is not absolute and str() uses backslashes, but the meaning is the same.
+        if str(self.web["plan_path"]).replace("\\", "/").startswith("/var/lib/trap/"):
             return Path("/var/log/trap/rabbit-hole-plan.jsonl")
-        return plan.with_name("plan-log.jsonl")
+        return self.plan_path.with_name("plan-log.jsonl")
 
     @property
     def pool_dir(self) -> Path:
