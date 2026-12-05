@@ -86,7 +86,20 @@ class SyncScriptTests(unittest.TestCase):
         bin_dir.mkdir()
         self.calls = self.dir / "rsync-calls"
         fake = bin_dir / "rsync"  # records its arguments instead of touching the network
-        fake.write_text(f'#!/bin/sh\necho "$@" >> "{self.calls}"\nexit 0\n', encoding="utf-8")
+        # FAKE_RSYNC_MISSING / FAKE_RSYNC_DENIED: argument text that makes the fake fail like the real one.
+        fake.write_text(f"""#!/bin/sh
+echo "$@" >> "{self.calls}"
+case "$*" in
+  *"${{FAKE_RSYNC_MISSING:-@none@}}"*)
+    echo 'rsync: [sender] change_dir "/opt/trap/honeypot/snare-tanner/data/tanner" failed: No such file or directory (2)' >&2
+    echo 'rsync error: some files/attrs were not transferred (see previous errors) (code 23) at main.c(1987)' >&2
+    exit 23 ;;
+  *"${{FAKE_RSYNC_DENIED:-@none@}}"*)
+    echo 'rsync: [sender] send_files failed to open "events.jsonl": Permission denied (13)' >&2
+    exit 23 ;;
+esac
+exit 0
+""", encoding="utf-8")
         fake.chmod(0o755)
         self.env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}",
                     "TRAP_PLAN": str(self.dir / "plan.json"), "TRAP_SYNC_LOCK": str(self.dir / "sync.lock"),
@@ -125,6 +138,45 @@ class SyncScriptTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertTrue(all("--append-verify" in c for c in calls))
         self.assertTrue((self.dir / "honeypot").is_dir())
+
+    def test_main_pull_ignores_missing_files(self):
+        self.run_script("logs")
+        self.assertIn("--ignore-missing-args", self.rsync_calls()[0])
+
+    def test_missing_tanner_is_quiet_exits_zero_and_is_not_asked_again_soon(self):
+        env = {**self.env, "FAKE_RSYNC_MISSING": "snare-tanner"}
+        result = self.run_script("logs", env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("rsync error", result.stderr)
+        self.assertNotIn("No such file", result.stderr)
+        self.assertTrue((self.dir / "honeypot/.missing-tanner-events.jsonl").exists())
+        self.assertEqual(len(self.rsync_calls()), 2)
+        result = self.run_script("logs", env=env)  # within the retry window: only the main pull
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(len(self.rsync_calls()), 3)
+        self.assertNotIn("snare-tanner", self.rsync_calls()[-1])
+
+    def test_tanner_is_asked_again_after_the_retry_window(self):
+        env = {**self.env, "FAKE_RSYNC_MISSING": "snare-tanner"}
+        self.run_script("logs", env=env)
+        marker = self.dir / "honeypot/.missing-tanner-events.jsonl"
+        old = marker.stat().st_mtime - 3600
+        os.utime(marker, (old, old))
+        self.run_script("logs")  # the file exists again
+        self.assertIn("snare-tanner", self.rsync_calls()[-1])
+        self.assertFalse(marker.exists())
+
+    def test_other_tanner_errors_are_still_reported(self):
+        result = self.run_script("logs", env={**self.env, "FAKE_RSYNC_DENIED": "snare-tanner"})
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("Permission denied", result.stderr)
+        self.assertFalse((self.dir / "honeypot/.missing-tanner-events.jsonl").exists())
+
+    def test_tanner_can_be_switched_off(self):
+        result = self.run_script("logs", env={**self.env, "TRAP_SYNC_TANNER": "off"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.rsync_calls()), 1)
 
     def test_unwritable_lock_warns_and_still_syncs(self):
         (self.dir / "plan.json").write_text("{}", encoding="utf-8")

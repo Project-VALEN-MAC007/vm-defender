@@ -20,7 +20,7 @@ from .metrics import calculate
 from .security import LoginLimiter, Session, SessionStore, UserStore, append_security_audit, verify_password
 from .scope import (DashboardState, RuleStore, honeypot_transform, sessions_from_events,
                     extend_analytics, event_notifications, report_csv, threshold_config, stamp,
-                    policy_config, release_ip)
+                    policy_config, active_redirects, release_requests, request_release)
 from .web_deploy import AgentError, CloneJobs, DeployClient
 from .rabbit import RabbitHoleService, log_rows as rabbit_log_rows, rabbit_transform
 from ..validation.deploy import staged_deploy
@@ -556,6 +556,10 @@ def handler_factory(audit_path: Path | None = None, status_path: Path | None = N
                     self._send_json(payload)
             elif route == "/api/notifications.json":
                 self._send_json(notifications(runtime.decisions(), runtime.alerts(), runtime.status()))
+            elif route == "/api/redirects.json":
+                self._send_json({"items": active_redirects(runtime.decision_store.rows(),
+                                                           release_requests(settings.engine_config_path)),
+                                 "can_release": user.get("role") == "master_admin"})
             elif route in {"/api/events.json", "/api/reports.csv", "/api/honeypot.json", "/api/capabilities.json", "/api/thresholds.json", "/api/rule-backups.json", "/api/candidates.json",
                            "/api/policy.json"}:
                 self._scope_get(route, query, user)
@@ -619,8 +623,8 @@ def handler_factory(audit_path: Path | None = None, status_path: Path | None = N
                            "/api/rabbit-hole/scenario/save", "/api/rabbit-hole/scenario/delete"}:
                 if self._has_role(user, "master_admin"):
                     self._rabbit_scenario(route, user)
-            elif route in {"/api/events/update", "/api/logs/flush", "/api/thresholds", "/api/rules/change", "/api/candidates/save", "/api/candidates/approve",
-                           "/api/policy", "/api/release-ip"}:
+            elif route in {"/api/events/update", "/api/events/clear", "/api/logs/flush", "/api/thresholds", "/api/rules/change", "/api/candidates/save", "/api/candidates/approve",
+                           "/api/policy", "/api/redirects/release"}:
                 self._scope_post(route, user)
             else:
                 self.send_error(404)
@@ -814,11 +818,17 @@ def handler_factory(audit_path: Path | None = None, status_path: Path | None = N
             self._send_json(result)
 
         def _scope_post(self, route, user):
-            if route not in {"/api/events/update", "/api/logs/flush"} and not self._has_role(user, "master_admin"):
+            if route not in {"/api/events/update", "/api/events/clear", "/api/logs/flush"} and not self._has_role(user, "master_admin"):
                 return
             payload = self._read_json()
             try:
-                if route == "/api/events/update":
+                if route == "/api/events/clear":
+                    result = {"ok": True, "cleared": runtime.state.clear(
+                        user["username"], [r["id"] for r in runtime.event_notes()])}
+                elif route == "/api/redirects/release":
+                    result = request_release(settings.engine_config_path, payload.get("ip"), user["username"])
+                    payload["id"] = result["request"]["ip"]
+                elif route == "/api/events/update":
                     runtime.state.mark(user["username"], payload.get("id"), payload.get("action"),
                                        {r["id"] for r in runtime.event_notes()})
                     result = {"ok": True}
@@ -838,8 +848,6 @@ def handler_factory(audit_path: Path | None = None, status_path: Path | None = N
                     result = threshold_config(settings.engine_config_path, payload)
                 elif route == "/api/policy":
                     result = policy_config(settings.engine_config_path, payload)
-                elif route == "/api/release-ip":
-                    result = release_ip(settings.engine_config_path, payload.get("ip"))
                 elif route == "/api/rules/change":
                     if not runtime.rules.editable:
                         self._send_json({"error": "live_rule_edit_requires_deployment_helper"}, 409)

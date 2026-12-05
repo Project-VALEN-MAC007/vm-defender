@@ -12,10 +12,15 @@ SSH="ssh -i $KEY -o BatchMode=yes -o StrictHostKeyChecking=yes"
 PLAN="${TRAP_PLAN:-/var/lib/trap/rabbit-hole-plan.json}"
 REMOTE_PLAN=/var/lib/trap/rabbit-hole-plan.json
 LOGDIR="${TRAP_SYNC_LOG_DIR:-/var/log/trap/honeypot}"
-# The lock lives in /var/log/trap/honeypot (already written by this account): every unit that runs this script (trap-sync, trap-sync-logs,
-# trap-rabbit-planner) already has it in ReadWritePaths under ProtectSystem=strict, and the
-# logrotate rule only matches *.jsonl. /run/lock is read-only there.
+# The lock lives in /var/log/trap/honeypot (already written by this account): every unit that runs
+# this script (trap-sync, trap-sync-logs, trap-rabbit-planner) has it in ReadWritePaths under
+# ProtectSystem=strict, and the logrotate rule only matches *.jsonl. /run/lock is read-only there.
 LOCK="${TRAP_SYNC_LOCK:-/var/log/trap/honeypot/.trap-sync.lock}"
+# SNARE/TANNER events are optional: not every Honeypot runs SNARE/TANNER at this path.
+# Set TRAP_SYNC_TANNER=off to never ask for it.
+TANNER="${TRAP_SYNC_TANNER:-/opt/trap/honeypot/snare-tanner/data/tanner/events.jsonl}"
+# After the Honeypot says the file (or its folder) does not exist, wait this long before asking again.
+MISSING_RETRY_MIN="${TRAP_SYNC_MISSING_RETRY_MIN:-10}"
 
 # One run at a time: the minute run, the 5 s log timer and the planner's plan push share the
 # SSH key and the same files. If the lock cannot be created, warn and carry on unlocked
@@ -42,17 +47,36 @@ fi
 
 take_lock 30
 
+# Pull one optional file. rsync's --ignore-missing-args does not cover a missing parent folder
+# (it still prints "change_dir ... failed" and exits 23), so the output is captured instead:
+# "No such file or directory" is remembered in a marker and stays out of the journal; any other
+# failure is still reported. Always returns 0.
+pull_optional() {
+  [ -n "$1" ] && [ "$1" != "off" ] || return 0
+  marker="$LOGDIR/.missing-$(basename "$2")"
+  if [ -f "$marker" ] && [ -n "$(find "$marker" -mmin "-$MISSING_RETRY_MIN" 2>/dev/null)" ]; then
+    return 0
+  fi
+  if out=$(rsync -t --append-verify -e "$SSH" "$HONEYPOT:$1" "$2" 2>&1); then
+    rm -f "$marker"
+    return 0
+  fi
+  case "$out" in
+    *"No such file or directory"*) touch "$marker" 2>/dev/null || true ;;
+    *) printf '%s\n' "$out" >&2 ;;
+  esac
+  return 0
+}
+
 pull_logs() {
 mkdir -p "$LOGDIR"
-rsync -t --append-verify -e "$SSH" \
+rsync -t --append-verify --ignore-missing-args -e "$SSH" \
   "$HONEYPOT:/var/log/trap/rabbit-hole-web.jsonl" \
   "$HONEYPOT:/var/log/cowrie/cowrie.json" \
   "$HONEYPOT:/var/log/cowrie/trap-rabbit-shell.jsonl" \
   "$LOGDIR/" || true
 # SNARE/TANNER web honeypot requests (TANNER writes them through the compose volume).
-rsync -t --append-verify -e "$SSH" \
-  "$HONEYPOT:/opt/trap/honeypot/snare-tanner/data/tanner/events.jsonl" \
-  "$LOGDIR/tanner-events.jsonl" || true
+pull_optional "$TANNER" "$LOGDIR/tanner-events.jsonl"
 chmod 0640 "$LOGDIR"/* 2>/dev/null || true
 }
 

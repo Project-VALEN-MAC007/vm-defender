@@ -85,6 +85,17 @@
               <div class="card stat stat-accent"><div class="label">ส่งต่อไปยัง Honeypot</div><div class="value" id="stat-redirects">0</div><div class="hint">การตัดสินใจของ Decision Engine</div></div>
             </div>
           </div>
+          <div class="group">
+            <h3 class="group-title">IP ที่ถูกส่งไป Honeypot อยู่ตอนนี้</h3>
+            <div class="card"><div class="card-head"><div><h4 class="card-title">รายการ Redirect ที่ยังไม่หมดเวลา</h4><p class="data-note">ปล่อย IP แล้ว IP นั้นจะกลับไปใช้บริการจริงทันที และคะแนนความเสี่ยงจะเริ่มนับใหม่</p></div><span class="pill info" id="redirects-count">0 IP</span></div>
+              <div class="table-wrap"><table class="redirects-table"><thead><tr><th>Source IP</th><th>ช่องทาง</th><th>คะแนน</th><th>เริ่มเมื่อ</th><th>เหลือเวลา</th><th class="col-actions">จัดการ</th></tr></thead><tbody id="redirects-body"></tbody></table></div>
+              <div class="card-foot quick-actions">
+                <form id="release-form" class="release-form" data-admin><input id="release-ip" class="mono-input" placeholder="ปล่อย IP ด้วยมือ เช่น 192.168.56.25" autocomplete="off" required><button type="submit" class="tonal sym-btn">ปล่อย IP</button></form>
+                <button type="button" id="overview-clear-notes" class="secondary sym-btn">ล้างการแจ้งเตือน</button>
+              </div>
+              <p id="redirects-error" class="error" role="status"></p>
+            </div>
+          </div>
           <div class="grid two">
             <div class="group">
               <h3 class="group-title">เหตุการณ์ความรุนแรงสูง</h3>
@@ -101,7 +112,7 @@
         <section id="alerts" class="view">
 <div class="log-page-head"><div><h3>แจ้งเตือนเหตุการณ์</h3><p>รายละเอียดการตรวจพบ การส่งต่อ และเวลาที่อยู่ใน Honeypot</p></div><span class="pill warn" id="events-unread"></span></div>
 <div class="split-actions event-filters"><label>สถานะ <select id="events-status"><option value="">ทั้งหมด</option><option value="unread">ยังไม่อ่าน</option><option value="read">อ่านแล้ว</option></select></label><label>เรียงตาม <select id="events-order"><option value="latest">ล่าสุดก่อน</option><option value="oldest">เก่าสุดก่อน</option></select></label></div>
-<div class="card"><div class="card-head"><h3 class="card-title">ข้อความแจ้งเตือน</h3><div class="split-actions"><button class="secondary small" id="events-prev">ก่อนหน้า</button><span id="events-count" class="pill info"></span><button class="secondary small" id="events-next">ถัดไป</button></div></div><div class="table-wrap"><table class="events-table"><thead><tr><th>วันและเวลา</th><th>Source IP</th><th>ประเภทการส่งต่อ</th><th>กฎ / รายละเอียด</th><th>ความรุนแรง</th><th>เวลาใน Honeypot</th><th>สถานะ / จัดการ</th></tr></thead><tbody id="events-body"></tbody></table></div></div><p id="events-error" class="error"></p>
+<div class="card"><div class="card-head"><h3 class="card-title">ข้อความแจ้งเตือน</h3><div class="split-actions pager"><button class="secondary small sym-btn" id="events-prev">ก่อนหน้า</button><span id="events-count" class="pill info"></span><button class="secondary small sym-btn" id="events-next">ถัดไป</button><button class="danger small sym-btn" id="events-clear">ล้างทั้งหมด</button></div></div><div class="table-wrap"><table class="events-table"><thead><tr><th>วันและเวลา</th><th>Source IP</th><th>ประเภทการส่งต่อ</th><th>กฎ / รายละเอียด</th><th>ความรุนแรง</th><th>เวลาใน Honeypot</th><th>สถานะ / จัดการ</th></tr></thead><tbody id="events-body"></tbody></table></div></div><p id="events-error" class="error"></p>
 </section>
 
         <section id="rabbit" class="view">
@@ -250,7 +261,6 @@
 <label>IP หรือวงที่ห้ามส่งไป Honeypot (NAT ที่มีผู้ใช้จริงหลายคน) ระบบจะเฝ้าระวังอย่างเดียว<textarea id="policy-never" rows="3" class="mono-input" spellcheck="false"></textarea></label>
 <label style="display:flex;gap:8px;align-items:center"><input id="policy-learning" type="checkbox">โหมดเรียนรู้: ให้คะแนนและบันทึกตามปกติ แต่ยังไม่ส่งใครไป Honeypot (ใช้ช่วงแรกหลังเปลี่ยนกฎ)</label>
 <div><button type="submit">บันทึกนโยบาย</button></div></form>
-<form id="release-form" class="threshold-grid" style="margin-top:16px"><label>ปลด IP ออกจาก Honeypot ทันที<input id="release-ip" class="mono-input" placeholder="192.0.2.10" required></label><button type="submit" class="secondary">ปลด IP</button></form>
 <p id="policy-result" class="data-note" role="status"></p></div></div>
 <p id="rule-mode" class="data-note"></p>
 <div class="grid two scope-gap">
