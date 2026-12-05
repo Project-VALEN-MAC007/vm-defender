@@ -32,6 +32,8 @@ DEFAULTS = {
         "admin_user": "sysadmin",
         "db_name": "example_erp",
         "internal_subnet": "10.20.0",
+        # Industry decoy pack loaded on top of the general pool (pool/industries/<id>.json).
+        "industry": "general",
     },
     "scenarios": {"web": ["web-backup-api", "web-env-admin"], "shell": "linux-server"},
     "limits": {
@@ -123,6 +125,8 @@ def validate_raw(raw: dict) -> dict:
         raise ValueError("invalid_organization_internal_subnet")
     if any(int(p) > 255 for p in org["internal_subnet"].split(".")):
         raise ValueError("invalid_organization_internal_subnet")
+    if not isinstance(org.get("industry"), str) or org["industry"] not in pool_mod.industries():
+        raise ValueError("invalid_organization_industry")
     limits = data["limits"]
     for key, (low, high) in LIMIT_RANGES.items():
         value = limits.get(key)
@@ -227,7 +231,8 @@ class RabbitConfig:
 
     def pool(self, errors: list | None = None, protocol: str = "web") -> "pool_mod.Pool":
         """Built-in decoy pool plus the admin's own items, paths resolved for this deployment."""
-        return pool_mod.load_pool([self.pool_dir], self.deployment_faker(), errors, protocol)
+        return pool_mod.load_pool([self.pool_dir], self.deployment_faker(), errors, protocol,
+                                  self.organization.get("industry"))
 
     @property
     def organization(self) -> dict:

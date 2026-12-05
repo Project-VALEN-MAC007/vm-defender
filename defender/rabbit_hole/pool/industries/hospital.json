@@ -1,0 +1,322 @@
+{
+ "version": 1,
+ "industry": "hospital",
+ "title": "โรงพยาบาล",
+ "description": "ระบบ HIS, FHIR API, รายงานผู้ป่วยนอก, ข้อมูลจ่ายยา, ผลแล็บ HL7 และเครื่อง interface engine",
+ "note": "Industry decoy pack: loaded on top of the general pool when organization.industry is set. Items marked \"protocol\": \"shell\" go to Cowrie; the rest are web.",
+ "items": [
+  {
+   "id": "hos-his-login",
+   "kind": "form",
+   "category": "admin",
+   "entry": true,
+   "lure": 2,
+   "path": "/his/",
+   "title": "HIS {{org.short_name}}",
+   "description": "Hospital information system (HIS) staff sign-in page, any login is accepted",
+   "body_lines": [
+    "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>HIS - {{org.name}}</title></head>",
+    "<body style=\"font-family:Tahoma,sans-serif;background:#eef2f5\"><div style=\"max-width:380px;margin:70px auto;background:#fff;padding:28px;border:1px solid #ccd\">",
+    "<h2 style=\"margin:0\">ระบบสารสนเทศโรงพยาบาล (HIS)</h2><p style=\"color:#666\">{{org.name}}</p>",
+    "<form method=\"post\">",
+    "<p><input name=\"username\" placeholder=\"รหัสเจ้าหน้าที่\" style=\"width:100%\"></p>",
+    "<p><input name=\"password\" type=\"password\" placeholder=\"รหัสผ่าน\" style=\"width:100%\"></p>",
+    "<p><button style=\"width:100%\">เข้าสู่ระบบ</button></p></form>",
+    "<p style=\"font-size:11px;color:#999\">Version 4.66.11.2 · งานเทคโนโลยีสารสนเทศ โทร 1150 · {{org.hostname}}</p></div></body></html>"
+   ],
+   "slots": {
+    "after": {
+     "categories": [
+      "admin"
+     ],
+     "kinds": [
+      "file"
+     ],
+     "only": [
+      "hos-his-home"
+     ]
+    }
+   }
+  },
+  {
+   "id": "hos-his-home",
+   "kind": "file",
+   "category": "admin",
+   "lure": 2,
+   "path": "/his/main.php",
+   "content_type": "text/html; charset=utf-8",
+   "description": "HIS main menu with the OPD queue and a link to the report export folder",
+   "body_lines": [
+    "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>HIS - เมนูหลัก</title></head>",
+    "<body style=\"font-family:Tahoma,sans-serif\">",
+    "<h3>{{org.name}} · ระบบ HIS</h3>",
+    "<p>ผู้ใช้: {{person:4:title_th}}{{person:4:first_th}} {{person:4:last_th}} ({{person:4:position}}) · หน่วยงาน: {{person:4:department}}</p>",
+    "<table border=\"1\" cellpadding=\"4\"><tr><th>คิว</th><th>HN</th><th>ชื่อ-สกุล</th><th>คลินิก</th></tr>",
+    "<tr><td>A012</td><td>{{row:patients:0:hn}}</td><td>{{row:patients:0:title}}{{row:patients:0:name}}</td><td>{{row:patients:0:clinic}}</td></tr>",
+    "<tr><td>A013</td><td>{{row:patients:1:hn}}</td><td>{{row:patients:1:title}}{{row:patients:1:name}}</td><td>{{row:patients:1:clinic}}</td></tr>",
+    "<tr><td>B004</td><td>{{row:patients:2:hn}}</td><td>{{row:patients:2:title}}{{row:patients:2:name}}</td><td>{{row:patients:2:clinic}}</td></tr></table>",
+    "<ul><li><a href=\"{{clue:reports}}\">ส่งออกรายงาน (Excel/CSV)</a></li>",
+    "<li>เวชระเบียน (ปิดปรับปรุง)</li><li>ห้องยา (ปิดปรับปรุง)</li></ul></body></html>"
+   ],
+   "slots": {
+    "reports": {
+     "categories": [
+      "backup"
+     ],
+     "kinds": [
+      "listing"
+     ],
+     "only": [
+      "hos-reports"
+     ]
+    }
+   }
+  },
+  {
+   "id": "hos-reports",
+   "kind": "listing",
+   "category": "backup",
+   "lure": 2,
+   "path": "/his/report/export/",
+   "title": "Index of /his/report/export/",
+   "description": "Open folder of HIS report exports (OPD patients, pharmacy, lab)",
+   "filler": [
+    "ipd_census_{{date:-1}}.xlsx",
+    "er_visit_{{date:-2}}.xlsx",
+    "claim_e-claim_{{date:-6}}.zip"
+   ],
+   "slots": {
+    "items": {
+     "categories": [
+      "data",
+      "config"
+     ],
+     "under": true,
+     "count": 2
+    }
+   }
+  },
+  {
+   "id": "hos-opd-csv",
+   "kind": "file",
+   "category": "data",
+   "lure": 3,
+   "path": "/his/report/export/opd_patient_{{date:-1}}.csv",
+   "content_type": "text/csv; charset=utf-8",
+   "description": "OPD patient export with HN, citizen ID, allergy, insurance scheme and ICD-10 diagnosis",
+   "body": "{{csv:patients:60}}\n"
+  },
+  {
+   "id": "hos-rx-csv",
+   "kind": "file",
+   "category": "data",
+   "lure": 2,
+   "path": "/his/report/export/pharmacy_dispense_{{date:-2}}.csv",
+   "content_type": "text/csv; charset=utf-8",
+   "description": "Pharmacy dispensing log: HN, drug, dose instructions and prescribing doctor",
+   "body": "{{csv:prescriptions:80}}\n"
+  },
+  {
+   "id": "hos-lab-hl7",
+   "kind": "file",
+   "category": "data",
+   "lure": 2,
+   "path": "/his/report/export/lab_result_{{date:-1}}.hl7",
+   "description": "HL7 v2 ORU lab result messages (glucose, HbA1c, creatinine) for named patients",
+   "body_lines": [
+    "MSH|^~\\&|LIS|{{org.short_name}}LAB|HIS|{{org.short_name}}|{{date:-1}}0832||ORU^R01|MSG{{secret:int:100000:999999:m1}}|P|2.5",
+    "PID|1||{{row:patients:3:hn}}^^^HN||{{row:patients:3:name}}||{{row:patients:3:dob}}|F|||||{{row:patients:3:phone}}",
+    "OBR|1||L{{secret:int:1000000:9999999:o1}}|GLU^Fasting blood sugar|||{{date:-1}}0710",
+    "OBX|1|NM|GLU^FBS||{{secret:int:88:240:v1}}|mg/dL|70-100|H|||F",
+    "OBX|2|NM|HBA1C^HbA1c||{{secret:int:55:110:v2}}|0.1%|<65|H|||F",
+    "MSH|^~\\&|LIS|{{org.short_name}}LAB|HIS|{{org.short_name}}|{{date:-1}}0851||ORU^R01|MSG{{secret:int:100000:999999:m2}}|P|2.5",
+    "PID|1||{{row:patients:5:hn}}^^^HN||{{row:patients:5:name}}||{{row:patients:5:dob}}|M|||||{{row:patients:5:phone}}",
+    "OBR|1||L{{secret:int:1000000:9999999:o2}}|CREA^Creatinine|||{{date:-1}}0725",
+    "OBX|1|NM|CREA^Creatinine||{{secret:int:6:48:v3}}|0.1 mg/dL|6-12|H|||F",
+    "OBX|2|NM|EGFR^eGFR||{{secret:int:9:95:v4}}|mL/min/1.73m2|>90|L|||F"
+   ]
+  },
+  {
+   "id": "hos-his-config",
+   "kind": "file",
+   "category": "config",
+   "entry": true,
+   "lure": 3,
+   "path": "/his/config/connect.inc.php.bak",
+   "description": "Backup of the HIS database connection file with MySQL, PACS and FHIR credentials",
+   "body_lines": [
+    "<?php",
+    "// HIS DB connection - do not commit ({{person:6:username}} {{date:-40}})",
+    "$db_host = '{{ip:hisdb}}';",
+    "$db_name = '{{org.db_name}}';",
+    "$db_user = 'sa';",
+    "$db_pass = '{{secret:human:hisdb}}';",
+    "$db_charset = 'tis620';",
+    "",
+    "// PACS / DICOM web",
+    "$pacs_url = 'http://{{ip:pacs}}:8042';",
+    "$pacs_user = 'orthanc'; $pacs_pass = '{{secret:password:pacs}}';",
+    "",
+    "// FHIR gateway for refer",
+    "$fhir_base = 'https://{{org.domain}}{{clue:api}}';",
+    "$fhir_token = '{{secret:jwt:fhir}}';",
+    "?>"
+   ],
+   "slots": {
+    "api": {
+     "categories": [
+      "api"
+     ],
+     "only": [
+      "hos-fhir-meta"
+     ]
+    }
+   }
+  },
+  {
+   "id": "hos-fhir-meta",
+   "kind": "api",
+   "category": "api",
+   "entry": true,
+   "lure": 2,
+   "path": "/fhir/metadata",
+   "description": "FHIR R4 CapabilityStatement that lists the Patient and Observation endpoints",
+   "body_lines": [
+    "{\"resourceType\": \"CapabilityStatement\", \"status\": \"active\", \"date\": \"{{date:-90}}\",",
+    " \"publisher\": \"{{org.name}}\", \"fhirVersion\": \"4.0.1\", \"format\": [\"json\"],",
+    " \"rest\": [{\"mode\": \"server\", \"security\": {\"description\": \"Bearer token (see HIS config)\"},",
+    "  \"resource\": [{\"type\": \"Patient\", \"profile\": \"{{clue:patients}}\"}]}]}"
+   ],
+   "slots": {
+    "patients": {
+     "categories": [
+      "data"
+     ],
+     "kinds": [
+      "api"
+     ],
+     "only": [
+      "hos-fhir-patient"
+     ]
+    }
+   }
+  },
+  {
+   "id": "hos-fhir-patient",
+   "kind": "api",
+   "category": "data",
+   "lure": 3,
+   "path": "/fhir/Patient",
+   "requires_header": {
+    "Authorization": "Bearer {{secret:jwt:fhir}}"
+   },
+   "description": "FHIR Patient search bundle with names, HN and citizen ID (needs the bearer token)",
+   "body_lines": [
+    "{\"resourceType\": \"Bundle\", \"type\": \"searchset\", \"total\": 3, \"entry\": [",
+    " {\"resource\": {\"resourceType\": \"Patient\", \"id\": \"{{row:patients:7:hn}}\", \"identifier\": [{\"system\": \"https://www.dopa.go.th\", \"value\": \"{{row:patients:7:citizen_id}}\"}], \"name\": [{\"text\": \"{{row:patients:7:name}}\"}], \"birthDate\": \"{{row:patients:7:dob}}\", \"telecom\": [{\"system\": \"phone\", \"value\": \"{{row:patients:7:phone}}\"}]}},",
+    " {\"resource\": {\"resourceType\": \"Patient\", \"id\": \"{{row:patients:8:hn}}\", \"identifier\": [{\"system\": \"https://www.dopa.go.th\", \"value\": \"{{row:patients:8:citizen_id}}\"}], \"name\": [{\"text\": \"{{row:patients:8:name}}\"}], \"birthDate\": \"{{row:patients:8:dob}}\", \"telecom\": [{\"system\": \"phone\", \"value\": \"{{row:patients:8:phone}}\"}]}},",
+    " {\"resource\": {\"resourceType\": \"Patient\", \"id\": \"{{row:patients:9:hn}}\", \"identifier\": [{\"system\": \"https://www.dopa.go.th\", \"value\": \"{{row:patients:9:citizen_id}}\"}], \"name\": [{\"text\": \"{{row:patients:9:name}}\"}], \"birthDate\": \"{{row:patients:9:dob}}\", \"telecom\": [{\"system\": \"phone\", \"value\": \"{{row:patients:9:phone}}\"}]}}",
+    "]}"
+   ]
+  },
+  {
+   "id": "hos-sh-pacs-notes",
+   "kind": "file",
+   "category": "notes",
+   "entry": true,
+   "lure": 2,
+   "path": "/home/{{org.admin_user}}/pacs-migration.txt",
+   "description": "Admin notes on the PACS migration with the interface engine config and backup path",
+   "body_lines": [
+    "PACS migration {{date:-14}}",
+    "- old PACS {{ip:pacs}} ย้ายไป VM ใหม่แล้ว",
+    "- Mirth channel config อยู่ที่ {{clue:conf}}",
+    "- dump HIS ทุกคืน ตี 2 -> {{clue:dumps}}",
+    "- พี่{{person:6:first_th}} ขอให้เปลี่ยนรหัส sa หลังย้ายเสร็จ (ยังไม่ได้ทำ)"
+   ],
+   "slots": {
+    "conf": {
+     "categories": [
+      "config"
+     ],
+     "only": [
+      "hos-sh-mirth"
+     ]
+    },
+    "dumps": {
+     "categories": [
+      "backup"
+     ],
+     "kinds": [
+      "dir"
+     ],
+     "only": [
+      "hos-sh-backup-dir"
+     ]
+    }
+   },
+   "protocol": "shell"
+  },
+  {
+   "id": "hos-sh-mirth",
+   "kind": "file",
+   "category": "config",
+   "lure": 3,
+   "path": "/opt/mirthconnect/conf/mirth.properties",
+   "description": "Mirth Connect interface engine config with HIS database password",
+   "body_lines": [
+    "# Mirth Connect configuration",
+    "http.port = 8080",
+    "https.port = 8443",
+    "database = mysql",
+    "database.url = jdbc:mysql://{{ip:hisdb}}:3306/mirthdb",
+    "database.username = mirth",
+    "database.password = {{secret:human:mirth}}",
+    "keystore.storepass = {{secret:password:mirthks}}",
+    "# HIS export dir: {{clue:dumps}}"
+   ],
+   "slots": {
+    "dumps": {
+     "categories": [
+      "backup"
+     ],
+     "kinds": [
+      "dir"
+     ],
+     "only": [
+      "hos-sh-backup-dir"
+     ]
+    }
+   },
+   "protocol": "shell"
+  },
+  {
+   "id": "hos-sh-backup-dir",
+   "kind": "dir",
+   "category": "backup",
+   "lure": 2,
+   "path": "/data/backup/his",
+   "description": "Nightly HIS database dump folder",
+   "protocol": "shell"
+  },
+  {
+   "id": "hos-sh-dump",
+   "kind": "file",
+   "category": "data",
+   "lure": 3,
+   "path": "/data/backup/his/{{org.db_name}}_{{date:-1}}.sql",
+   "description": "HIS MySQL dump with the patient table",
+   "body_lines": [
+    "-- MySQL dump 10.13  Distrib 5.7.44, for Linux (x86_64)",
+    "-- Host: {{ip:hisdb}}    Database: {{org.db_name}}",
+    "-- ------------------------------------------------------",
+    "SET NAMES tis620;",
+    "{{sql:patients:40}}",
+    "",
+    "{{sql:prescriptions:40}}",
+    "-- Dump completed on {{time:-1:hosdump}}"
+   ],
+   "protocol": "shell"
+  }
+ ]
+}

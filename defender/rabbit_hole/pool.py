@@ -24,6 +24,8 @@ import re
 from .render import Faker, placeholders, render
 
 POOL_DIR = Path(__file__).resolve().parent / "pool"
+INDUSTRY_DIR = POOL_DIR / "industries"
+GENERAL_INDUSTRY = "general"
 KINDS = {"listing", "file", "api", "people_api", "form"}
 KINDS_BY_PROTOCOL = {"web": KINDS, "shell": {"file", "dir"}}
 CATEGORIES = {"recon": "สำรวจระบบ", "notes": "บันทึก/เอกสารภายใน", "backup": "ไฟล์สำรอง/โฟลเดอร์",
@@ -46,6 +48,7 @@ class Slot:
     kinds: tuple = ()
     under: bool = False
     count: int = 1
+    only: tuple = ()  # restrict to these item ids (login page -> its own home page)
 
 
 @dataclass
@@ -73,7 +76,8 @@ class Item:
                 "description": self.description, "entry": self.entry, "lure": self.lure,
                 "builtin": self.builtin,
                 "slots": [{"name": s.name, "categories": list(s.categories), "kinds": list(s.kinds),
-                           "under": s.under, "count": s.count} for s in self.slots.values()]}
+                           "under": s.under, "count": s.count, "only": list(s.only)}
+                          for s in self.slots.values()]}
 
 
 def _body(raw: dict) -> str:
@@ -132,7 +136,11 @@ def parse_item(raw: dict, builtin: bool = False, protocol: str = "web") -> Item:
         under = spec.get("under") is True
         if under and kind != "listing":
             raise PoolError(f"{iid}.{name}: only a listing can hold items under its path")
-        slots[name] = Slot(name, tuple(cats), tuple(kinds), under, count)
+        only = spec.get("only") or []
+        if not isinstance(only, list) or len(only) > 10 or \
+                any(not isinstance(x, str) or not ID_PATTERN.match(x) for x in only):
+            raise PoolError(f"{iid}.{name}: only must be a list of item ids")
+        slots[name] = Slot(name, tuple(cats), tuple(kinds), under, count, tuple(only))
     if kind == "dir" and (slots or body):
         raise PoolError(f"{iid}: a shell folder has no body or clue slots")
     used = set(CLUE.findall(body))
@@ -168,6 +176,8 @@ class Pool:
             if other.id == item.id or other.category not in slot.categories:
                 continue
             if slot.kinds and other.kind not in slot.kinds:
+                continue
+            if slot.only and other.id not in slot.only:
                 continue
             if slot.under:
                 if not other.path.startswith(item.path) or other.path == item.path:
@@ -232,12 +242,34 @@ def _load_file(path: Path, builtin: bool, protocol: str) -> list:
     return result
 
 
+def industries() -> dict:
+    """Industry decoy packs shipped with TRAP: id -> {title, description}."""
+    found = {GENERAL_INDUSTRY: {"title": "ทั่วไป", "description": "ไฟล์ลวงพื้นฐานที่ใช้ได้กับทุกองค์กร"}}
+    for path in sorted(INDUSTRY_DIR.glob("*.json")) if INDUSTRY_DIR.is_dir() else []:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(raw, dict) and ID_PATTERN.match(path.stem):
+            found[path.stem] = {"title": str(raw.get("title") or path.stem),
+                                "description": str(raw.get("description") or "")}
+    return found
+
+
 def load_pool(custom_dirs=(), faker: Faker | None = None, errors: list | None = None,
-              protocol: str = "web") -> Pool:
+              protocol: str = "web", industry: str | None = None) -> Pool:
+    """General pool, then the industry pack (if any), then the admin's own items."""
     items: dict = {}
-    builtin_file = POOL_DIR / f"{protocol}.json"
-    for item in _load_file(builtin_file, True, protocol) if builtin_file.is_file() else []:
-        items[item.id] = item
+    builtin_files = [POOL_DIR / f"{protocol}.json"]
+    if industry and industry != GENERAL_INDUSTRY:
+        if not ID_PATTERN.match(industry) or not (INDUSTRY_DIR / f"{industry}.json").is_file():
+            raise PoolError(f"unknown industry {industry!r}")
+        builtin_files.append(INDUSTRY_DIR / f"{industry}.json")
+    for builtin_file in builtin_files:
+        for item in _load_file(builtin_file, True, protocol) if builtin_file.is_file() else []:
+            if item.id in items:
+                raise PoolError(f"{builtin_file.name}: id {item.id} already exists")
+            items[item.id] = item
     for directory in [Path(d) for d in custom_dirs]:
         if not directory.is_dir():
             continue

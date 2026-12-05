@@ -1,0 +1,317 @@
+{
+ "version": 1,
+ "industry": "bank",
+ "title": "ธนาคาร / สหกรณ์ออมทรัพย์",
+ "description": "Spring Boot actuator ที่เปิดทิ้งไว้, Open API ของบัญชี, ระบบ back office สาขา, ไฟล์กระทบยอดและ batch EOD",
+ "note": "Industry decoy pack: loaded on top of the general pool when organization.industry is set. Items marked \"protocol\": \"shell\" go to Cowrie; the rest are web.",
+ "items": [
+  {
+   "id": "bank-actuator-env",
+   "kind": "api",
+   "category": "config",
+   "entry": true,
+   "lure": 3,
+   "path": "/actuator/env",
+   "description": "Exposed Spring Boot actuator env with the core banking datasource password and JWT secret",
+   "body_lines": [
+    "{\"activeProfiles\": [\"prod\"], \"propertySources\": [",
+    " {\"name\": \"server.ports\", \"properties\": {\"local.server.port\": {\"value\": 8080}}},",
+    " {\"name\": \"applicationConfig: [classpath:/application-prod.yml]\", \"properties\": {",
+    "  \"spring.datasource.url\": {\"value\": \"jdbc:oracle:thin:@{{ip:coredb}}:1521/CBSPRD\"},",
+    "  \"spring.datasource.username\": {\"value\": \"CBS_APP\"},",
+    "  \"spring.datasource.password\": {\"value\": \"******\"},",
+    "  \"cbs.legacy.password\": {\"value\": \"{{secret:human:cbsleg}}\"},",
+    "  \"security.jwt.secret\": {\"value\": \"{{secret:hex:64:jwtsecret}}\"},",
+    "  \"openapi.docs\": {\"value\": \"{{clue:api}}\"},",
+    "  \"sms.gateway.token\": {\"value\": \"{{secret:token:sms}}\"}}}]}"
+   ],
+   "slots": {
+    "api": {
+     "categories": [
+      "api"
+     ],
+     "only": [
+      "bank-openapi"
+     ]
+    }
+   }
+  },
+  {
+   "id": "bank-openapi",
+   "kind": "api",
+   "category": "api",
+   "entry": true,
+   "lure": 2,
+   "path": "/v3/api-docs",
+   "description": "OpenAPI document for the account and transaction APIs",
+   "body_lines": [
+    "{\"openapi\": \"3.0.1\", \"info\": {\"title\": \"{{org.short_name}} Account Service\", \"version\": \"2.7.3\"},",
+    " \"servers\": [{\"url\": \"https://api.{{org.domain}}\"}],",
+    " \"components\": {\"securitySchemes\": {\"bearerAuth\": {\"type\": \"http\", \"scheme\": \"bearer\", \"bearerFormat\": \"JWT\"}}},",
+    " \"paths\": {\"{{clue:first}}\": {\"get\": {\"summary\": \"List accounts\"}},",
+    "  \"{{clue:second}}\": {\"get\": {\"summary\": \"Statement lines\"}}}}"
+   ],
+   "slots": {
+    "first": {
+     "categories": [
+      "data"
+     ],
+     "kinds": [
+      "api"
+     ],
+     "only": [
+      "bank-accounts-api"
+     ]
+    },
+    "second": {
+     "categories": [
+      "data"
+     ],
+     "kinds": [
+      "api"
+     ],
+     "only": [
+      "bank-txn-api"
+     ]
+    }
+   }
+  },
+  {
+   "id": "bank-accounts-api",
+   "kind": "api",
+   "category": "data",
+   "lure": 3,
+   "path": "/api/v2/accounts",
+   "requires_header": {
+    "Authorization": "Bearer {{secret:jwt:cbs}}"
+   },
+   "description": "Account list with holder name, citizen ID, balance and status (needs the bearer token)",
+   "body_lines": [
+    "{\"page\": 1, \"size\": 8, \"totalElements\": {{secret:int:180000:260000:accn}}, \"content\": {{json:accounts:8}}}"
+   ]
+  },
+  {
+   "id": "bank-txn-api",
+   "kind": "api",
+   "category": "data",
+   "lure": 2,
+   "path": "/api/v2/transactions",
+   "requires_header": {
+    "Authorization": "Bearer {{secret:jwt:cbs}}"
+   },
+   "description": "Statement lines with amounts, channels and counterparties (needs the bearer token)",
+   "body_lines": [
+    "{\"from\": \"{{date:-45}}\", \"to\": \"{{date}}\", \"items\": {{json:transactions:15}}}"
+   ]
+  },
+  {
+   "id": "bank-token-note",
+   "kind": "file",
+   "category": "credential",
+   "entry": true,
+   "lure": 3,
+   "path": "/static/js/env-config.js.map",
+   "description": "Leaked front-end source map containing a long-lived service JWT",
+   "body_lines": [
+    "{\"version\":3,\"file\":\"env-config.js\",\"sources\":[\"webpack:///./src/env.ts\"],",
+    "\"sourcesContent\":[\"// TODO remove before go-live ({{person:9:username}})\\nexport const API_BASE = 'https://api.{{org.domain}}';\\nexport const SERVICE_TOKEN = '{{secret:jwt:cbs}}';\\nexport const BACKOFFICE = '{{clue:admin}}';\\n\"],",
+    "\"mappings\":\"AAAA,OAAO,MAAM\"}"
+   ],
+   "slots": {
+    "admin": {
+     "categories": [
+      "admin"
+     ],
+     "kinds": [
+      "form"
+     ],
+     "only": [
+      "bank-bo-login"
+     ]
+    }
+   }
+  },
+  {
+   "id": "bank-bo-login",
+   "kind": "form",
+   "category": "admin",
+   "lure": 2,
+   "path": "/backoffice/",
+   "description": "Branch back office sign-in page, any login is accepted",
+   "body_lines": [
+    "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>Back Office - {{org.name}}</title></head>",
+    "<body style=\"font-family:Tahoma,sans-serif;background:#eef2f5\"><div style=\"max-width:380px;margin:70px auto;background:#fff;padding:28px;border:1px solid #ccd\">",
+    "<h2 style=\"margin:0\">ระบบงานสาขา (Back Office)</h2><p style=\"color:#666\">{{org.name}}</p>",
+    "<form method=\"post\">",
+    "<p><input name=\"username\" placeholder=\"รหัสพนักงาน\" style=\"width:100%\"></p>",
+    "<p><input name=\"password\" type=\"password\" placeholder=\"รหัสผ่าน\" style=\"width:100%\"></p>",
+    "<p><button style=\"width:100%\">เข้าสู่ระบบ</button></p></form>",
+    "<p style=\"font-size:11px;color:#999\">สำหรับพนักงานเท่านั้น · การเข้าใช้งานถูกบันทึกทุกครั้ง · Help desk ต่อ 2299</p></div></body></html>"
+   ],
+   "slots": {
+    "after": {
+     "categories": [
+      "admin"
+     ],
+     "kinds": [
+      "file"
+     ],
+     "only": [
+      "bank-bo-home"
+     ]
+    }
+   }
+  },
+  {
+   "id": "bank-bo-home",
+   "kind": "file",
+   "category": "admin",
+   "lure": 2,
+   "path": "/backoffice/home",
+   "content_type": "text/html; charset=utf-8",
+   "description": "Back office home with the reconciliation report folder",
+   "body_lines": [
+    "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>Back Office</title></head>",
+    "<body style=\"font-family:Tahoma,sans-serif\">",
+    "<h3>{{org.name}} · Back Office</h3>",
+    "<p>{{person:11:title_th}}{{person:11:first_th}} {{person:11:last_th}} · {{person:11:position}} · {{row:accounts:0:branch}}</p>",
+    "<p>ยอดรอกระทบ: {{secret:int:3:41:pending}} รายการ · cut-off 23:00</p>",
+    "<ul><li><a href=\"{{clue:recon}}\">รายงานกระทบยอด / KYC</a></li><li>อนุมัติสินเชื่อ (ไม่มีสิทธิ์)</li></ul></body></html>"
+   ],
+   "slots": {
+    "recon": {
+     "categories": [
+      "backup"
+     ],
+     "kinds": [
+      "listing"
+     ],
+     "only": [
+      "bank-recon"
+     ]
+    }
+   }
+  },
+  {
+   "id": "bank-recon",
+   "kind": "listing",
+   "category": "backup",
+   "lure": 2,
+   "path": "/backoffice/recon/",
+   "title": "Index of /backoffice/recon/",
+   "description": "Folder of daily reconciliation and KYC review exports",
+   "filler": [
+    "ATM_EJ_{{date:-1}}.zip",
+    "ITMX_settlement_{{date:-2}}.txt"
+   ],
+   "slots": {
+    "items": {
+     "categories": [
+      "data"
+     ],
+     "under": true,
+     "count": 2
+    }
+   }
+  },
+  {
+   "id": "bank-recon-csv",
+   "kind": "file",
+   "category": "data",
+   "lure": 3,
+   "path": "/backoffice/recon/recon_{{date:-1}}.csv",
+   "content_type": "text/csv; charset=utf-8",
+   "description": "Daily reconciliation export of customer transactions",
+   "body": "{{csv:transactions:70}}\n"
+  },
+  {
+   "id": "bank-kyc-csv",
+   "kind": "file",
+   "category": "data",
+   "lure": 3,
+   "path": "/backoffice/recon/kyc_review_{{date:-7}}.csv",
+   "content_type": "text/csv; charset=utf-8",
+   "description": "KYC review list with holder names, citizen IDs, balances and frozen accounts",
+   "body": "{{csv:accounts:45}}\n"
+  },
+  {
+   "id": "bank-sh-eod",
+   "kind": "file",
+   "category": "credential",
+   "lure": 3,
+   "path": "/opt/batch/eod/conf/eod.properties",
+   "description": "End-of-day batch config with Oracle and clearing SFTP passwords",
+   "body_lines": [
+    "# EOD batch - {{org.name}}",
+    "db.url=jdbc:oracle:thin:@{{ip:coredb}}:1521/CBSPRD",
+    "db.user=EOD_BATCH",
+    "db.password={{secret:human:eod}}",
+    "sftp.clearing.host={{ip:clearing}}",
+    "sftp.clearing.user={{org.short_name}}_clr",
+    "sftp.clearing.password={{secret:password:clr}}",
+    "output.dir={{clue:out}}"
+   ],
+   "slots": {
+    "out": {
+     "categories": [
+      "backup"
+     ],
+     "kinds": [
+      "dir"
+     ],
+     "only": [
+      "bank-sh-out"
+     ]
+    }
+   },
+   "protocol": "shell"
+  },
+  {
+   "id": "bank-sh-tns",
+   "kind": "file",
+   "category": "config",
+   "entry": true,
+   "lure": 2,
+   "path": "/u01/app/oracle/product/19c/network/admin/tnsnames.ora",
+   "description": "Oracle tnsnames with the core banking database and a pointer to the batch config",
+   "body_lines": [
+    "CBSPRD =",
+    "  (DESCRIPTION =",
+    "    (ADDRESS = (PROTOCOL = TCP)(HOST = {{ip:coredb}})(PORT = 1521))",
+    "    (CONNECT_DATA = (SERVER = DEDICATED)(SERVICE_NAME = CBSPRD)))",
+    "# batch credentials: {{clue:conf}}"
+   ],
+   "slots": {
+    "conf": {
+     "categories": [
+      "credential",
+      "config"
+     ],
+     "only": [
+      "bank-sh-eod"
+     ]
+    }
+   },
+   "protocol": "shell"
+  },
+  {
+   "id": "bank-sh-out",
+   "kind": "dir",
+   "category": "backup",
+   "lure": 2,
+   "path": "/data/eod/out",
+   "description": "End-of-day batch output folder",
+   "protocol": "shell"
+  },
+  {
+   "id": "bank-sh-stmt",
+   "kind": "file",
+   "category": "data",
+   "lure": 3,
+   "path": "/data/eod/out/STMT_{{date:-1}}.csv",
+   "description": "Daily statement file with account numbers and transactions",
+   "body": "{{csv:transactions:60}}\n",
+   "protocol": "shell"
+  }
+ ]
+}

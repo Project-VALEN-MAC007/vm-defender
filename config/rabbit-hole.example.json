@@ -9,7 +9,8 @@
     "hostname": "web-prod-01",
     "admin_user": "sysadmin",
     "db_name": "acme_erp",
-    "internal_subnet": "10.20.0"
+    "internal_subnet": "10.20.0",
+    "industry": "general"
   },
   "scenarios": {
     "web": [

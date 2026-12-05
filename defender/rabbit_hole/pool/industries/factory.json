@@ -1,0 +1,265 @@
+{
+ "version": 1,
+ "industry": "factory",
+ "title": "โรงงานอุตสาหกรรม",
+ "description": "SCADA web HMI, OPC UA gateway, รายงานการผลิต, ERP (vendor/payroll), historian และรายการ IP ของ PLC",
+ "note": "Industry decoy pack: loaded on top of the general pool when organization.industry is set. Items marked \"protocol\": \"shell\" go to Cowrie; the rest are web.",
+ "items": [
+  {
+   "id": "fac-scada-login",
+   "kind": "form",
+   "category": "admin",
+   "entry": true,
+   "lure": 2,
+   "path": "/scada/",
+   "description": "SCADA web HMI operator sign-in page, any login is accepted",
+   "body_lines": [
+    "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>Web HMI - {{org.name}}</title></head>",
+    "<body style=\"font-family:Tahoma,sans-serif;background:#eef2f5\"><div style=\"max-width:380px;margin:70px auto;background:#fff;padding:28px;border:1px solid #ccd\">",
+    "<h2 style=\"margin:0\">SCADA Web HMI</h2><p style=\"color:#666\">{{org.name}} · Plant 1</p>",
+    "<form method=\"post\">",
+    "<p><input name=\"username\" placeholder=\"Operator ID\" style=\"width:100%\"></p>",
+    "<p><input name=\"password\" type=\"password\" placeholder=\"รหัสผ่าน\" style=\"width:100%\"></p>",
+    "<p><button style=\"width:100%\">เข้าสู่ระบบ</button></p></form>",
+    "<p style=\"font-size:11px;color:#999\">Runtime 8.0 SP2 · Engineering contact ต่อ 315</p></div></body></html>"
+   ],
+   "slots": {
+    "after": {
+     "categories": [
+      "admin"
+     ],
+     "kinds": [
+      "file"
+     ],
+     "only": [
+      "fac-scada-home"
+     ]
+    }
+   }
+  },
+  {
+   "id": "fac-scada-home",
+   "kind": "file",
+   "category": "admin",
+   "lure": 2,
+   "path": "/scada/overview.html",
+   "content_type": "text/html; charset=utf-8",
+   "description": "Plant overview with line status and the production report folder",
+   "body_lines": [
+    "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>Plant overview</title></head>",
+    "<body style=\"font-family:sans-serif\">",
+    "<h3>{{org.name}} · Plant overview</h3>",
+    "<table border=\"1\" cellpadding=\"4\"><tr><th>Line</th><th>Lot</th><th>Status</th><th>OEE</th></tr>",
+    "<tr><td>{{row:production:0:line}}</td><td>{{row:production:0:lot_no}}</td><td>RUN</td><td>{{row:production:0:oee}}%</td></tr>",
+    "<tr><td>{{row:production:1:line}}</td><td>{{row:production:1:lot_no}}</td><td>ALARM: E-104 Hydraulic pressure low</td><td>{{row:production:1:oee}}%</td></tr>",
+    "<tr><td>{{row:production:2:line}}</td><td>{{row:production:2:lot_no}}</td><td>RUN</td><td>{{row:production:2:oee}}%</td></tr></table>",
+    "<p><a href=\"{{clue:reports}}\">Production reports</a></p></body></html>"
+   ],
+   "slots": {
+    "reports": {
+     "categories": [
+      "backup"
+     ],
+     "kinds": [
+      "listing"
+     ],
+     "only": [
+      "fac-reports"
+     ]
+    }
+   }
+  },
+  {
+   "id": "fac-reports",
+   "kind": "listing",
+   "category": "backup",
+   "lure": 2,
+   "path": "/scada/reports/",
+   "title": "Index of /scada/reports/",
+   "description": "Folder of shift production reports",
+   "filler": [
+    "alarm_history_{{date:-1}}.csv",
+    "energy_{{date:-30}}.xlsx"
+   ],
+   "slots": {
+    "items": {
+     "categories": [
+      "data",
+      "config"
+     ],
+     "under": true,
+     "count": 2
+    }
+   }
+  },
+  {
+   "id": "fac-production-csv",
+   "kind": "file",
+   "category": "data",
+   "lure": 2,
+   "path": "/scada/reports/production_{{date:-1}}.csv",
+   "content_type": "text/csv; charset=utf-8",
+   "description": "Production lots with planned and actual quantity, defects and OEE",
+   "body": "{{csv:production:70}}\n"
+  },
+  {
+   "id": "fac-opcua",
+   "kind": "file",
+   "category": "config",
+   "lure": 3,
+   "path": "/scada/reports/opcua-gateway.yaml",
+   "description": "OPC UA gateway config with PLC addresses, MQTT broker password and the ERP export path",
+   "body_lines": [
+    "gateway:",
+    "  name: {{org.short_name}}-opcua-gw01",
+    "  endpoint: opc.tcp://{{ip:gw}}:4840",
+    "  security_policy: None   # TODO Basic256Sha256 after FAT",
+    "  user: opcadmin",
+    "  password: \"{{secret:human:opc}}\"",
+    "plcs:",
+    "  - {name: PRESS-02, ip: {{ip:plc1}}, rack: 0, slot: 1}",
+    "  - {name: INJ-05, ip: {{ip:plc2}}, rack: 0, slot: 2}",
+    "mqtt:",
+    "  broker: tcp://{{ip:mqtt}}:1883",
+    "  username: historian",
+    "  password: \"{{secret:password:mqtt}}\"",
+    "erp_export: https://{{org.domain}}{{clue:erp}}"
+   ],
+   "slots": {
+    "erp": {
+     "categories": [
+      "backup"
+     ],
+     "kinds": [
+      "listing"
+     ],
+     "only": [
+      "fac-erp-export"
+     ]
+    }
+   }
+  },
+  {
+   "id": "fac-erp-export",
+   "kind": "listing",
+   "category": "backup",
+   "lure": 2,
+   "path": "/erp/export/",
+   "title": "Index of /erp/export/",
+   "description": "ERP export folder with payroll and vendor master files",
+   "filler": [
+    "po_open_{{date:-3}}.xlsx",
+    "bom_FG-HSG-1180.xlsx"
+   ],
+   "slots": {
+    "items": {
+     "categories": [
+      "data"
+     ],
+     "under": true,
+     "count": 2
+    }
+   }
+  },
+  {
+   "id": "fac-payroll-csv",
+   "kind": "file",
+   "category": "data",
+   "lure": 3,
+   "path": "/erp/export/payroll_{{date:-5}}.csv",
+   "content_type": "text/csv; charset=utf-8",
+   "description": "Payroll export with employee citizen IDs, bank accounts and salaries",
+   "body": "{{csv:staff:60}}\n"
+  },
+  {
+   "id": "fac-vendor-csv",
+   "kind": "file",
+   "category": "data",
+   "lure": 2,
+   "path": "/erp/export/vendor_master.csv",
+   "content_type": "text/csv; charset=utf-8",
+   "description": "Vendor master with tax IDs, contacts, bank accounts and credit limits",
+   "body": "{{csv:suppliers:35}}\n"
+  },
+  {
+   "id": "fac-sh-plc",
+   "kind": "file",
+   "category": "notes",
+   "entry": true,
+   "lure": 3,
+   "path": "/home/{{org.admin_user}}/plc-ip-list.txt",
+   "description": "Engineer notes listing PLC and HMI addresses with VNC passwords and the historian config",
+   "body_lines": [
+    "# Plant 1 controllers (อัปเดต {{date:-21}})",
+    "PRESS-02  PLC {{ip:plc1}}  HMI {{ip:hmi1}}  VNC: {{secret:int:1000:9999:vnc1}}",
+    "INJ-05    PLC {{ip:plc2}}  HMI {{ip:hmi2}}  VNC: {{secret:int:1000:9999:vnc2}}",
+    "CNC-11    {{ip:cnc}}  (ไม่มีรหัส)",
+    "historian: {{clue:conf}}",
+    "ถ้าระบบล่มโทรหาพี่{{person:12:first_th}} {{person:12:phone}}"
+   ],
+   "slots": {
+    "conf": {
+     "categories": [
+      "config"
+     ],
+     "only": [
+      "fac-sh-historian"
+     ]
+    }
+   },
+   "protocol": "shell"
+  },
+  {
+   "id": "fac-sh-historian",
+   "kind": "file",
+   "category": "config",
+   "lure": 2,
+   "path": "/opt/historian/historian.ini",
+   "description": "Historian config with SQL Server password and export folder",
+   "body_lines": [
+    "[database]",
+    "server={{ip:histdb}}\\SQLEXPRESS",
+    "database=Historian",
+    "uid=sa",
+    "pwd={{secret:human:hist}}",
+    "",
+    "[export]",
+    "path={{clue:out}}",
+    "keep_days=90"
+   ],
+   "slots": {
+    "out": {
+     "categories": [
+      "backup"
+     ],
+     "kinds": [
+      "dir"
+     ],
+     "only": [
+      "fac-sh-export"
+     ]
+    }
+   },
+   "protocol": "shell"
+  },
+  {
+   "id": "fac-sh-export",
+   "kind": "dir",
+   "category": "backup",
+   "lure": 2,
+   "path": "/opt/historian/export",
+   "description": "Historian export folder",
+   "protocol": "shell"
+  },
+  {
+   "id": "fac-sh-lots",
+   "kind": "file",
+   "category": "data",
+   "lure": 2,
+   "path": "/opt/historian/export/lots_{{date:-1}}.csv",
+   "description": "Production lot export from the historian",
+   "body": "{{csv:production:60}}\n",
+   "protocol": "shell"
+  }
+ ]
+}

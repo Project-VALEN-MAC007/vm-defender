@@ -30,6 +30,7 @@
 ตัวแทนค่าในแม่แบบ: `{{org.name}}`, `{{org.domain}}`, `{{node:<id>}}` (path ของจุดอื่น),
 `{{date:-3}}`, `{{ip:db}}`, `{{secret:password:db}}`, `{{secret:token:api}}`,
 `{{secret:hex:6:label}}`, `{{person:2:email}}`, `{{people_csv:25}}`
+และตัวแทนค่าชุดใหม่ใน [ข้อมูลปลอมที่สมจริง](#ข้อมูลปลอมที่สมจริง)
 
 ## ออกแบบฉากเอง (Dashboard → Rabbit Hole → ตั้งค่าและฉาก)
 
@@ -222,9 +223,53 @@ Dashboard → การ์ด **คลังข้อมูลลวง** → **
 
 - `category`: recon, notes, backup, config, credential, api, admin, data
 - `description` คือสิ่งที่ Jev อ่านเพื่อเลือก ควรบอกว่าชิ้นนี้มีอะไร
-- `slots.<ชื่อ>`: `categories` (บังคับ), `kinds`, `under: true` (โฟลเดอร์: เลือกเฉพาะชิ้นที่อยู่ใต้ path), `count`
+- `slots.<ชื่อ>`: `categories` (บังคับ), `kinds`, `under: true` (โฟลเดอร์: เลือกเฉพาะชิ้นที่อยู่ใต้ path), `count`,
+  `only` (รายการ id ที่อนุญาต ใช้เมื่อเบาะแสต้องไปจุดเดียว เช่น หน้า Login ของ HIS ต้องพาไปหน้าเมนูของ HIS เท่านั้น)
 - ระบบตรวจทั้งคลังก่อนบันทึก (path ซ้ำ, ช่องไม่มีผู้สมัคร, ทางแยกเกิน, ตัวแทนค่าผิด) ไม่ผ่านจะไม่บันทึก
 - ชิ้นในตัว (builtin) แก้หรือลบไม่ได้ ชิ้นที่แก้/ลบเก็บสำเนาใน `.backups/`
+
+### ชุดไฟล์ลวงตามประเภทองค์กร
+
+ตั้ง `organization.industry` (Dashboard → Rabbit Hole → ตั้งค่า → **ประเภทองค์กร**) เพื่อโหลดชุดไฟล์ลวงเฉพาะธุรกิจ
+ซ้อนบนคลังพื้นฐาน ชุดอยู่ที่ `defender/rabbit_hole/pool/industries/<ประเภท>.json` ใช้ได้กับโหมด `jev` เท่านั้น
+เบาะแสของคลังพื้นฐาน (robots.txt, `/backup/`, deploy notes) เลือกชิ้นของชุดนี้ได้ด้วย ผู้โจมตีจึงเดินจากไฟล์ทั่วไปเข้าไปถึงระบบเฉพาะธุรกิจได้
+
+| ประเภท | Web | SSH/Telnet (Cowrie) |
+|---|---|---|
+| `hospital` โรงพยาบาล | หน้า Login HIS → เมนู HIS → `/his/report/export/` (OPD, จ่ายยา, ผลแล็บ HL7), `connect.inc.php.bak` → FHIR `metadata` → `/fhir/Patient` (ต้องใช้ Bearer token ที่หลุด) | โน้ตย้าย PACS, `mirth.properties`, dump ฐานข้อมูล HIS |
+| `bank` ธนาคาร/สหกรณ์ | `/actuator/env` ที่เปิดทิ้งไว้ → OpenAPI → API บัญชี/รายการเดินบัญชี, source map ที่มี JWT, Back Office → ไฟล์กระทบยอด/KYC | `tnsnames.ora`, `eod.properties`, ไฟล์ statement รายวัน |
+| `university` มหาวิทยาลัย | ระบบทะเบียน → ไฟล์นักศึกษา/บุคลากร, `config.php.bak` ของ Moodle → directory API | LDIF ที่มี hash รหัสผ่าน, cron ของ Moodle, ไฟล์เกรด |
+| `ecommerce` ร้านค้าออนไลน์ | `.env.production` (payment key, AWS key), `/graphql` ที่บอก REST เก่า, Seller Center → ไฟล์ออเดอร์/ลูกค้า | `docker-compose.yml`, `~/.aws/credentials`, dump ฐานข้อมูลร้าน |
+| `factory` โรงงาน | SCADA Web HMI → รายงานการผลิต, `opcua-gateway.yaml` → ERP (payroll, vendor master) | รายการ IP ของ PLC/HMI, `historian.ini`, ไฟล์ lot การผลิต |
+| `corporate` บริษัท/สำนักงาน | `unattend.xml` (รหัส local admin, บัญชี join domain), autodiscover ที่บอกชื่อเครื่องภายใน, SSL VPN → แชร์ HR (payroll, รหัสผ่านเริ่มต้นของพนักงานใหม่, รายชื่อลูกค้า) | `sssd.conf` (รหัส bind AD), `smb.conf`, แชร์การเงิน (เงินเดือน, vendor master) |
+
+ค่า `general` (ค่าเริ่มต้น) ใช้คลังพื้นฐานอย่างเดียว เพิ่มประเภทใหม่ได้โดยวางไฟล์ JSON รูปแบบเดียวกันใน `pool/industries/`
+id ของชิ้นต้องไม่ซ้ำกับคลังพื้นฐาน ชิ้นที่เป็น SSH/Telnet ให้ใส่ `"protocol": "shell"`
+
+### ข้อมูลปลอมที่สมจริง
+
+ทุกค่าสร้างจาก secret ของการติดตั้ง + Session จึงคงที่เมื่อผู้โจมตีกลับมาเปิดซ้ำ แต่ต่างกันระหว่าง Session
+ข้อมูลทั้งหมดเป็นของปลอม ชื่อมาจากรายการชื่อไทยทั่วไป เลขบัตรประชาชนสุ่มแต่ผ่าน checksum
+
+- **คน** `{{person:N:<field>}}`: `name`, `name_th`, `title_th`, `first_th`, `last_th`, `gender`, `dob`, `age`,
+  `citizen_id`, `address`, `province`, `postcode`, `phone`, `email`, `email_personal`, `username`, `department`,
+  `position`, `salary`, `employee_id`, `start_date`, `bank`, `bank_account`, `password`
+  - ชื่อไทยกับชื่ออังกฤษเป็นคู่เดียวกัน มีชาวต่างชาติปนประมาณ 5%
+  - คำนำหน้าตามเพศและอายุ (นาย/นาง/นางสาว, ด.ช./ด.ญ. สำหรับเด็ก)
+  - อีเมลบริษัทใช้รูปแบบเดียวทั้งองค์กร (เช่น `first.l@` หรือ `flast@`) อีเมลส่วนตัวหลากหลาย
+  - เบอร์โทรหลายรูปแบบ (`0812345678`, `081-234-5678`, `+66 81 234 5678`)
+  - ที่อยู่มีจังหวัด อำเภอ/เขต ตำบล/แขวง และรหัสไปรษณีย์ที่ตรงกัน
+  - เลขบัตรขึ้นต้นตามช่วงอายุ ตำแหน่ง เงินเดือน และอายุงานสัมพันธ์กัน แผนกเปลี่ยนตาม `industry`
+- **ความลับ**: `{{secret:human:x}}` (รหัสผ่านแบบคนตั้ง เช่น `Acme@2024`), `bcrypt`, `md5`, `uuid`,
+  `aws_key`, `aws_secret`, `jwt` (payload ถอดอ่านได้), `github`, `slack`, `phone`, `citizen`,
+  `{{secret:amount:100:5000:x}}` (จำนวนเงิน เช่น `3,481.50`)
+- **เวลา**: `{{time:-2:x}}` วันและเวลา (เวลาส่วนใหญ่อยู่ในเวลาทำงาน มีกลางคืนปน)
+- **ชุดข้อมูล**: `{{csv:<ชุด>:N}}`, `{{json:<ชุด>:N}}`, `{{sql:<ชุด>:N}}` (CREATE TABLE + INSERT แบบ mysqldump)
+  และ `{{row:<ชุด>:i:<คอลัมน์>}}` ชุดที่มี: `staff`, `customers`, `patients`, `prescriptions`, `accounts`,
+  `transactions`, `students`, `orders`, `suppliers`, `production`
+  - แถวที่ i เหมือนกันทุกไฟล์ใน Session เดียว เช่น HN ในไฟล์จ่ายยาตรงกับรายชื่อผู้ป่วย และเลขบัญชีในรายการเดินบัญชีตรงกับรายชื่อบัญชี
+  - มีความไม่เรียบร้อยแบบไฟล์ export จริง เช่น ช่องว่างบางช่อง รูปแบบเบอร์ไม่เหมือนกัน และสถานะปิดบัญชี/ลาออก/ยกเลิก
+  - ผู้ป่วยเด็กอยู่คลินิกกุมารฯ และการคลอดเป็นผู้หญิงวัย 18-45 เท่านั้น ยอดเงินกระจายแบบส่วนใหญ่น้อย มีบางรายการสูง
 
 ### วัดผล
 

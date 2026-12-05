@@ -1,0 +1,291 @@
+{
+ "version": 1,
+ "industry": "corporate",
+ "title": "บริษัท / สำนักงาน",
+ "description": "SSL VPN portal, ไฟล์แชร์ HR/การเงิน, unattend.xml ที่มีรหัส local admin, บัญชีพนักงานใหม่, Samba และ sssd",
+ "note": "Industry decoy pack: loaded on top of the general pool when organization.industry is set. Items marked \"protocol\": \"shell\" go to Cowrie; the rest are web.",
+ "items": [
+  {
+   "id": "corp-vpn-login",
+   "kind": "form",
+   "category": "admin",
+   "entry": true,
+   "lure": 2,
+   "path": "/remote/login",
+   "description": "SSL VPN portal sign-in page, any login is accepted",
+   "body_lines": [
+    "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>SSL VPN - {{org.name}}</title></head>",
+    "<body style=\"font-family:Tahoma,sans-serif;background:#eef2f5\"><div style=\"max-width:380px;margin:70px auto;background:#fff;padding:28px;border:1px solid #ccd\">",
+    "<h2 style=\"margin:0\">SSL VPN Portal</h2><p style=\"color:#666\">{{org.name}}</p>",
+    "<form method=\"post\">",
+    "<p><input name=\"username\" placeholder=\"Username\" style=\"width:100%\"></p>",
+    "<p><input name=\"password\" type=\"password\" placeholder=\"Password\" style=\"width:100%\"></p>",
+    "<p><button style=\"width:100%\">เข้าสู่ระบบ</button></p></form>",
+    "<p style=\"font-size:11px;color:#999\">Please contact IT helpdesk ext. 1111 · {{org.hostname}}</p></div></body></html>"
+   ],
+   "slots": {
+    "after": {
+     "categories": [
+      "admin"
+     ],
+     "kinds": [
+      "file"
+     ],
+     "only": [
+      "corp-vpn-portal"
+     ]
+    }
+   }
+  },
+  {
+   "id": "corp-vpn-portal",
+   "kind": "file",
+   "category": "admin",
+   "lure": 2,
+   "path": "/remote/portal",
+   "content_type": "text/html; charset=utf-8",
+   "description": "VPN portal bookmarks with the HR file share link",
+   "body_lines": [
+    "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>SSL VPN Portal</title></head>",
+    "<body style=\"font-family:sans-serif\">",
+    "<h3>{{org.name}} · SSL VPN</h3>",
+    "<p>Welcome {{person:5:name}} · Session expires in 8h · Last login {{time:-1:vpn}} from {{ip:vpnpeer}}</p>",
+    "<h4>Bookmarks</h4><ul><li>RDP: fs01.{{org.domain}}</li><li>ERP: http://{{ip:erp}}:8000</li>",
+    "<li><a href=\"{{clue:share}}\">File share (HR)</a></li></ul></body></html>"
+   ],
+   "slots": {
+    "share": {
+     "categories": [
+      "backup"
+     ],
+     "kinds": [
+      "listing"
+     ],
+     "only": [
+      "corp-hr-share"
+     ]
+    }
+   }
+  },
+  {
+   "id": "corp-hr-share",
+   "kind": "listing",
+   "category": "backup",
+   "lure": 2,
+   "path": "/share/HR/",
+   "title": "Index of /share/HR/",
+   "description": "HR file share with payroll and new-joiner account sheets",
+   "filler": [
+    "leave_balance_{{date:-2}}.xlsx",
+    "org_chart_2026.pdf",
+    "training_plan_Q1.docx"
+   ],
+   "slots": {
+    "items": {
+     "categories": [
+      "data",
+      "credential"
+     ],
+     "under": true,
+     "count": 2
+    }
+   }
+  },
+  {
+   "id": "corp-payroll-csv",
+   "kind": "file",
+   "category": "data",
+   "lure": 3,
+   "path": "/share/HR/payroll_{{date:-5}}.csv",
+   "content_type": "text/csv; charset=utf-8",
+   "description": "Monthly payroll with citizen IDs, bank accounts and salaries",
+   "body": "{{csv:staff:55}}\n"
+  },
+  {
+   "id": "corp-newjoiner",
+   "kind": "file",
+   "category": "credential",
+   "lure": 3,
+   "path": "/share/HR/new_joiner_accounts.txt",
+   "description": "IT onboarding sheet with initial domain passwords for new staff",
+   "body_lines": [
+    "New joiner accounts - {{org.name}}  (ส่งให้ HR {{date:-6}})",
+    "รหัสผ่านเริ่มต้น ให้พนักงานเปลี่ยนเองตอน login ครั้งแรก",
+    "",
+    "เริ่มงาน {{date:-3}}  {{person:20:name}}  {{person:20:username}}  {{person:20:password}}  ({{person:20:department}})",
+    "เริ่มงาน {{date:-4}}  {{person:21:name}}  {{person:21:username}}  {{person:21:password}}  ({{person:21:department}})",
+    "เริ่มงาน {{date:-5}}  {{person:22:name}}  {{person:22:username}}  {{person:22:password}}  ({{person:22:department}})",
+    "",
+    "VPN ใช้ user/pass เดียวกับ domain · Wi-Fi พนักงาน: {{org.short_name}}-staff / {{secret:human:wifi}}"
+   ]
+  },
+  {
+   "id": "corp-customers-csv",
+   "kind": "file",
+   "category": "data",
+   "lure": 2,
+   "path": "/share/HR/customer_contacts_{{date:-40}}.csv",
+   "content_type": "text/csv; charset=utf-8",
+   "description": "Customer contact list left in the HR share by sales",
+   "body": "{{csv:customers:50}}\n"
+  },
+  {
+   "id": "corp-unattend",
+   "kind": "file",
+   "category": "credential",
+   "entry": true,
+   "lure": 3,
+   "path": "/deploy/unattend.xml",
+   "content_type": "application/xml",
+   "description": "Windows unattended setup file with the local administrator password and domain join account",
+   "body_lines": [
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+    "<unattend xmlns=\"urn:schemas-microsoft-com:unattend\">",
+    "  <settings pass=\"oobeSystem\"><component name=\"Microsoft-Windows-Shell-Setup\">",
+    "    <UserAccounts><AdministratorPassword><Value>{{secret:human:localadmin}}</Value><PlainText>true</PlainText></AdministratorPassword></UserAccounts>",
+    "    <RegisteredOrganization>{{org.name}}</RegisteredOrganization>",
+    "  </component></settings>",
+    "  <settings pass=\"specialize\"><component name=\"Microsoft-Windows-UnattendedJoin\">",
+    "    <Identification><Credentials><Domain>{{org.short_name}}.local</Domain><Username>svc_join</Username><Password>{{secret:human:join}}</Password></Credentials>",
+    "    <JoinDomain>{{org.short_name}}.local</JoinDomain></Identification></component></settings>",
+    "  <!-- remote access for imaging techs: {{clue:vpn}} -->",
+    "</unattend>"
+   ],
+   "slots": {
+    "vpn": {
+     "categories": [
+      "admin"
+     ],
+     "kinds": [
+      "form"
+     ]
+    }
+   }
+  },
+  {
+   "id": "corp-autodiscover",
+   "kind": "file",
+   "category": "recon",
+   "entry": true,
+   "lure": 1,
+   "path": "/autodiscover/autodiscover.xml",
+   "content_type": "application/xml",
+   "description": "Mail autodiscover error that leaks the internal mail and file server names",
+   "body_lines": [
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+    "<Autodiscover xmlns=\"http://schemas.microsoft.com/exchange/autodiscover/responseschema/2006\">",
+    "<Response><Error Time=\"{{time:0:ad}}\" Id=\"{{secret:int:100000000:999999999:adid}}\">",
+    "<ErrorCode>600</ErrorCode><Message>Invalid Request</Message>",
+    "<DebugData>mail01.{{org.short_name}}.local ({{ip:mail}}); fs01 ({{ip:fs}}); see {{clue:next}}</DebugData>",
+    "</Error></Response></Autodiscover>"
+   ],
+   "slots": {
+    "next": {
+     "categories": [
+      "admin",
+      "backup"
+     ]
+    }
+   }
+  },
+  {
+   "id": "corp-sh-sssd",
+   "kind": "file",
+   "category": "credential",
+   "entry": true,
+   "lure": 3,
+   "path": "/etc/sssd/sssd.conf",
+   "description": "sssd config with the Active Directory bind password",
+   "body_lines": [
+    "[sssd]",
+    "domains = {{org.short_name}}.local",
+    "services = nss, pam",
+    "",
+    "[domain/{{org.short_name}}.local]",
+    "id_provider = ldap",
+    "ldap_uri = ldap://{{ip:dc01}}, ldap://{{ip:dc02}}",
+    "ldap_search_base = dc={{org.short_name}},dc=local",
+    "ldap_default_bind_dn = CN=svc_ldap,OU=Service,DC={{org.short_name}},DC=local",
+    "ldap_default_authtok = {{secret:human:svcldap}}",
+    "# file server shares: {{clue:smb}}"
+   ],
+   "slots": {
+    "smb": {
+     "categories": [
+      "config"
+     ],
+     "only": [
+      "corp-sh-smb"
+     ]
+    }
+   },
+   "protocol": "shell"
+  },
+  {
+   "id": "corp-sh-smb",
+   "kind": "file",
+   "category": "config",
+   "lure": 2,
+   "path": "/etc/samba/smb.conf",
+   "description": "Samba config with the finance share path",
+   "body_lines": [
+    "[global]",
+    "   workgroup = {{org.short_name}}",
+    "   security = ads",
+    "   realm = {{org.short_name}}.local",
+    "",
+    "[finance]",
+    "   path = {{clue:share}}",
+    "   valid users = @finance @domain_admins",
+    "   read only = no",
+    "",
+    "[scan]",
+    "   path = /srv/samba/scan",
+    "   guest ok = yes"
+   ],
+   "slots": {
+    "share": {
+     "categories": [
+      "backup"
+     ],
+     "kinds": [
+      "dir"
+     ],
+     "only": [
+      "corp-sh-finance"
+     ]
+    }
+   },
+   "protocol": "shell"
+  },
+  {
+   "id": "corp-sh-finance",
+   "kind": "dir",
+   "category": "backup",
+   "lure": 2,
+   "path": "/srv/samba/finance",
+   "description": "Finance department file share",
+   "protocol": "shell"
+  },
+  {
+   "id": "corp-sh-salary",
+   "kind": "file",
+   "category": "data",
+   "lure": 3,
+   "path": "/srv/samba/finance/salary_{{date:-30}}.csv",
+   "description": "Salary sheet with bank accounts and citizen IDs",
+   "body": "{{csv:staff:50}}\n",
+   "protocol": "shell"
+  },
+  {
+   "id": "corp-sh-vendors",
+   "kind": "file",
+   "category": "data",
+   "lure": 2,
+   "path": "/srv/samba/finance/vendor_master.csv",
+   "description": "Vendor master with tax IDs and bank accounts",
+   "body": "{{csv:suppliers:30}}\n",
+   "protocol": "shell"
+  }
+ ]
+}

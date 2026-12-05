@@ -1,0 +1,273 @@
+{
+ "version": 1,
+ "industry": "ecommerce",
+ "title": "ร้านค้าออนไลน์ / อีคอมเมิร์ซ",
+ "description": ".env.production ที่หลุด, GraphQL, Seller Center, ไฟล์ออเดอร์และลูกค้า, docker-compose และ AWS key",
+ "note": "Industry decoy pack: loaded on top of the general pool when organization.industry is set. Items marked \"protocol\": \"shell\" go to Cowrie; the rest are web.",
+ "items": [
+  {
+   "id": "ec-env-prod",
+   "kind": "file",
+   "category": "config",
+   "entry": true,
+   "lure": 3,
+   "path": "/.env.production",
+   "description": "Node.js production env with payment gateway secret, S3 keys and the seller admin path",
+   "body_lines": [
+    "NODE_ENV=production",
+    "APP_URL=https://shop.{{org.domain}}",
+    "DATABASE_URL=postgresql://shop:{{secret:hex:24:pg}}@{{ip:pg}}:5432/{{org.db_name}}",
+    "REDIS_URL=redis://:{{secret:hex:24:redis}}@{{ip:redis}}:6379/0",
+    "JWT_SECRET={{secret:hex:48:jwt}}",
+    "PAYMENT_PUBLIC_KEY=pkey_{{secret:hex:24:paypub}}",
+    "PAYMENT_SECRET_KEY=skey_{{secret:hex:24:paysec}}",
+    "AWS_ACCESS_KEY_ID={{secret:aws_key:s3}}",
+    "AWS_SECRET_ACCESS_KEY={{secret:aws_secret:s3}}",
+    "S3_BUCKET={{org.short_name}}-prod-assets",
+    "LINE_NOTIFY_TOKEN={{secret:hex:43:line}}",
+    "SELLER_ADMIN_PATH={{clue:admin}}",
+    "GRAPHQL_PLAYGROUND=false"
+   ],
+   "slots": {
+    "admin": {
+     "categories": [
+      "admin"
+     ],
+     "kinds": [
+      "form"
+     ],
+     "only": [
+      "ec-admin-login"
+     ]
+    }
+   }
+  },
+  {
+   "id": "ec-graphql",
+   "kind": "api",
+   "category": "api",
+   "entry": true,
+   "lure": 2,
+   "path": "/graphql",
+   "description": "GraphQL endpoint answering with an error that leaks the internal orders REST endpoint",
+   "body_lines": [
+    "{\"errors\": [{\"message\": \"Must provide query string.\",",
+    " \"extensions\": {\"code\": \"BAD_USER_INPUT\", \"hint\": \"legacy REST still served at {{clue:rest}}\"}}]}"
+   ],
+   "slots": {
+    "rest": {
+     "categories": [
+      "data"
+     ],
+     "kinds": [
+      "api"
+     ],
+     "only": [
+      "ec-orders-api"
+     ]
+    }
+   }
+  },
+  {
+   "id": "ec-orders-api",
+   "kind": "api",
+   "category": "data",
+   "lure": 3,
+   "path": "/api/internal/orders",
+   "requires_header": {
+    "Authorization": "Bearer {{secret:jwt:shop}}"
+   },
+   "description": "Internal orders API with customer names, phones and addresses (needs the bearer token)",
+   "body_lines": [
+    "{\"data\": {{json:orders:10}}, \"next_cursor\": \"{{secret:hex:16:cursor}}\"}"
+   ]
+  },
+  {
+   "id": "ec-admin-login",
+   "kind": "form",
+   "category": "admin",
+   "lure": 2,
+   "path": "/seller/admin/",
+   "description": "Seller center admin sign-in page, any login is accepted",
+   "body_lines": [
+    "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>Seller Center</title></head>",
+    "<body style=\"font-family:Tahoma,sans-serif;background:#eef2f5\"><div style=\"max-width:380px;margin:70px auto;background:#fff;padding:28px;border:1px solid #ccd\">",
+    "<h2 style=\"margin:0\">{{org.name}} Seller Center</h2><p style=\"color:#666\">เข้าสู่ระบบผู้ดูแลร้าน</p>",
+    "<form method=\"post\">",
+    "<p><input name=\"username\" placeholder=\"อีเมล\" style=\"width:100%\"></p>",
+    "<p><input name=\"password\" type=\"password\" placeholder=\"รหัสผ่าน\" style=\"width:100%\"></p>",
+    "<p><button style=\"width:100%\">เข้าสู่ระบบ</button></p></form>",
+    "<p style=\"font-size:11px;color:#999\">© {{org.short_name}} · หากลืมรหัสผ่านติดต่อ {{person:3:email}}</p></div></body></html>"
+   ],
+   "slots": {
+    "after": {
+     "categories": [
+      "admin"
+     ],
+     "kinds": [
+      "file"
+     ],
+     "only": [
+      "ec-admin-home"
+     ]
+    }
+   }
+  },
+  {
+   "id": "ec-admin-home",
+   "kind": "file",
+   "category": "admin",
+   "lure": 2,
+   "path": "/seller/admin/dashboard",
+   "content_type": "text/html; charset=utf-8",
+   "description": "Seller dashboard with today's sales and the export folder",
+   "body_lines": [
+    "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>Seller Dashboard</title></head>",
+    "<body style=\"font-family:sans-serif\">",
+    "<h3>{{org.name}} Seller Center</h3>",
+    "<p>ยอดขายวันนี้ ฿{{secret:amount:18000:390000:today}} · ออเดอร์รอแพ็ค {{secret:int:12:240:pack}} · คืนสินค้า {{secret:int:0:9:rt}}</p>",
+    "<p>API token สำหรับ ERP: <code>{{secret:jwt:shop}}</code></p>",
+    "<ul><li><a href=\"{{clue:exports}}\">ดาวน์โหลดรายงาน</a></li><li>โปรโมชั่น (ปิดปรับปรุง)</li></ul></body></html>"
+   ],
+   "slots": {
+    "exports": {
+     "categories": [
+      "backup"
+     ],
+     "kinds": [
+      "listing"
+     ],
+     "only": [
+      "ec-exports"
+     ]
+    }
+   }
+  },
+  {
+   "id": "ec-exports",
+   "kind": "listing",
+   "category": "backup",
+   "lure": 2,
+   "path": "/seller/admin/exports/",
+   "title": "Index of /seller/admin/exports/",
+   "description": "Folder of order and customer exports",
+   "filler": [
+    "stock_{{date:-1}}.xlsx",
+    "flash_sale_{{date:-11}}.xlsx"
+   ],
+   "slots": {
+    "items": {
+     "categories": [
+      "data"
+     ],
+     "under": true,
+     "count": 2
+    }
+   }
+  },
+  {
+   "id": "ec-orders-csv",
+   "kind": "file",
+   "category": "data",
+   "lure": 3,
+   "path": "/seller/admin/exports/orders_{{date:-1}}.csv",
+   "content_type": "text/csv; charset=utf-8",
+   "description": "Order export with names, phone numbers, addresses, payment and tracking",
+   "body": "{{csv:orders:90}}\n"
+  },
+  {
+   "id": "ec-customers-csv",
+   "kind": "file",
+   "category": "data",
+   "lure": 3,
+   "path": "/seller/admin/exports/customers_full.csv",
+   "content_type": "text/csv; charset=utf-8",
+   "description": "Full customer list with emails, phones, addresses and spend",
+   "body": "{{csv:customers:70}}\n"
+  },
+  {
+   "id": "ec-sh-compose",
+   "kind": "file",
+   "category": "config",
+   "entry": true,
+   "lure": 2,
+   "path": "/srv/shop/docker-compose.yml",
+   "description": "docker-compose file with database passwords and the backup volume",
+   "body_lines": [
+    "services:",
+    "  api:",
+    "    image: registry.{{org.domain}}/shop-api:3.14.2",
+    "    env_file: .env.production",
+    "  db:",
+    "    image: postgres:15",
+    "    environment:",
+    "      POSTGRES_USER: shop",
+    "      POSTGRES_PASSWORD: {{secret:hex:24:pg}}",
+    "    volumes:",
+    "      - ./pgdata:/var/lib/postgresql/data",
+    "      - {{clue:backups}}:/backups"
+   ],
+   "slots": {
+    "backups": {
+     "categories": [
+      "backup"
+     ],
+     "kinds": [
+      "dir"
+     ],
+     "only": [
+      "ec-sh-backups"
+     ]
+    }
+   },
+   "protocol": "shell"
+  },
+  {
+   "id": "ec-sh-aws",
+   "kind": "file",
+   "category": "credential",
+   "entry": true,
+   "lure": 3,
+   "path": "/home/{{org.admin_user}}/.aws/credentials",
+   "description": "AWS CLI credentials for the production asset bucket",
+   "body_lines": [
+    "[default]",
+    "aws_access_key_id = {{secret:aws_key:s3}}",
+    "aws_secret_access_key = {{secret:aws_secret:s3}}",
+    "region = ap-southeast-1",
+    "",
+    "[backup]",
+    "aws_access_key_id = {{secret:aws_key:bk}}",
+    "aws_secret_access_key = {{secret:aws_secret:bk}}"
+   ],
+   "protocol": "shell"
+  },
+  {
+   "id": "ec-sh-backups",
+   "kind": "dir",
+   "category": "backup",
+   "lure": 2,
+   "path": "/srv/shop/backups",
+   "description": "Shop database backup folder",
+   "protocol": "shell"
+  },
+  {
+   "id": "ec-sh-dump",
+   "kind": "file",
+   "category": "data",
+   "lure": 3,
+   "path": "/srv/shop/backups/shopdb_{{date:-1}}.sql",
+   "description": "Shop database dump with orders and customers",
+   "body_lines": [
+    "--",
+    "-- PostgreSQL database dump",
+    "--",
+    "-- Dumped from database version 15.6",
+    "{{sql:orders:40}}",
+    "",
+    "{{sql:customers:30}}"
+   ],
+   "protocol": "shell"
+  }
+ ]
+}
