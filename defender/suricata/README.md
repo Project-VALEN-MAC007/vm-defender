@@ -1,8 +1,8 @@
 # กฎ Suricata เริ่มต้นของ TRAP
 
-ใช้กฎสำเร็จรูป ET Open 13 กฎรวมใน `rules/et-open-selected.rules` เพียงไฟล์เดียว
-ตัดกฎเขียนเองเดิมและไฟล์ `local.rules` ออกจากชุดเริ่มต้นแล้ว
-ชื่อกฎ SID revision และเนื้อหากฎคงตามต้นฉบับ รวมกฎชื่อ GPL ที่อยู่ใน ET Open
+ใช้กฎสำเร็จรูป ET Open ทุกกฎที่เปิดใช้สำหรับ HTTP, HTTPS/TLS, SSH และ Telnet (8,496 กฎ)
+รวมใน `rules/et-open-selected.rules` เพียงไฟล์เดียว สร้างด้วย `tools/build_et_open.py`
+ชื่อกฎ SID revision และเนื้อหากฎคงตามต้นฉบับ (ยกเว้น 2006546 ที่ TRAP ปรับ) รวมกฎชื่อ GPL ที่อยู่ใน ET Open
 ดูรายการและข้อจำกัดใน [รายการกฎ](et-open-selection.md)
 และแผนทดสอบใน [การทดสอบกฎ](rule-tests.md)
 

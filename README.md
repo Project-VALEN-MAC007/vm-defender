@@ -30,10 +30,9 @@ Nginx หรือ nftables ให้เฝ้าระวังและเป�
 (ฉบับเอกสาร V1.0.2) และ `docs/trap-doc-audit.md` เป็นประวัติการตรวจฉบับ V0.8.4
 วิธีใช้ Rabbit Hole อยู่ที่ `docs/rabbit-hole.md`
 
-กฎ Default ปัจจุบันใช้ ET Open 13 กฎใน
-`defender/suricata/rules/et-open-selected.rules` โดยตัดกฎเขียนเองเดิมออกแล้ว
-ดู [รายการกฎและขอบเขตการตรวจจับ](defender/suricata/et-open-selection.md)
-ชุดนี้ไม่มีกฎตรวจ TLS รุ่นเก่าโดยตรง; TLS ยังคงเก็บเป็น telemetry ได้
+กฎ Default ปัจจุบันใช้ ET Open ครบทุกกฎที่เปิดใช้สำหรับ HTTP, HTTPS/TLS, SSH และ Telnet
+(8,496 กฎ รุ่น 11347) ใน `defender/suricata/rules/et-open-selected.rules`
+สร้างด้วย `tools/build_et_open.py` ดู [รายการกฎ วิธีคัด และการกันกฎทับกัน](defender/suricata/et-open-selection.md)
 
 ## หลักความปลอดภัย
 

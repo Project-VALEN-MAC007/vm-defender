@@ -122,7 +122,8 @@ class LibsshRuleTests(unittest.TestCase):
         self.assertIn('ssh.software; content:"libssh"; nocase;', line)
         self.assertNotIn('content:"SSH-"', line)
         self.assertIn("threshold: type both, count 5, seconds 30, track by_src;", line)
-        self.assertEqual(sum("sid:" in l for l in rules.splitlines() if l.startswith("alert ")), 13)
+        manifest = json.loads((ROOT / "defender/suricata/et-open-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(sum("sid:" in l for l in rules.splitlines() if l.startswith("alert ")), manifest["rule_count"])
 
 
 class InstallScriptTests(unittest.TestCase):
