@@ -23,6 +23,17 @@ contents_path = /cowrie/trapfs/honeyfs
 
 [shell]
 filesystem = /cowrie/trapfs/fs.pickle
+# STEALTH: what `uname -a`, `cat /proc/version` and `ssh -V` print inside Cowrie.
+# Cowrie's defaults describe an old Debian box (kernel 3.2) that scanners know
+# as Cowrie. Copy from Project-Web; option names must exist in cowrie.cfg.dist.
+#   uname -r -> kernel_version   uname -v -> kernel_build_string
+#   uname -m -> hardware_platform / arch   uname -o -> operating_system
+kernel_version = __REAL_UNAME_R__
+kernel_build_string = __REAL_UNAME_V__
+hardware_platform = x86_64
+operating_system = GNU/Linux
+arch = linux-x64-lsb
+ssh_version = OpenSSH_9.6p1 Ubuntu-3ubuntu13.19, OpenSSL 3.0.13 30 Jan 2024
 
 [ssh]
 enabled = true

@@ -8,11 +8,20 @@
 # Everything else on 10.10.10.0/24 (the Honeypot and its containers) is dropped,
 # for the host (INPUT) and for Docker-published ports (FORWARD after DNAT).
 #
+# Spoofing: the Honeypot sits on the same subnet, so an attacker who is root
+# there could send packets with an outer source (192.168.56.x) straight to this
+# host. Real outer traffic always arrives from the Defender's inner NIC, so an
+# outer source from any other MAC address is dropped. Replace
+# __DEFENDER_INNER_MAC__ with `cat /sys/class/net/<inner nic>/address` on the
+# Defender before loading (nft --check fails while the token is there).
+#
 # Own table, separate from Docker's rules. Never use `flush ruleset`.
 # Loaded by trap-isolation.service before docker.service.
 
 define DEFENDER = 10.10.10.1
 define LAB_NET  = 10.10.10.0/24
+define OUTER_NET = 192.168.56.0/24
+define DEFENDER_MAC = __DEFENDER_INNER_MAC__
 
 table inet trap_isolation
 delete table inet trap_isolation
@@ -24,6 +33,7 @@ table inet trap_isolation {
         ct state established,related accept
         iif "lo" accept
         ip saddr $LAB_NET ip saddr != $DEFENDER ct state new counter drop comment "lab peer -> real host"
+        ip saddr $OUTER_NET ether saddr != $DEFENDER_MAC ct state new counter drop comment "outer address not routed by the Defender"
     }
 
     chain forward {
@@ -31,5 +41,6 @@ table inet trap_isolation {
         ct state invalid drop
         ct state established,related accept
         ip saddr $LAB_NET ip saddr != $DEFENDER ct state new counter drop comment "lab peer -> real container"
+        ip saddr $OUTER_NET ether saddr != $DEFENDER_MAC ct state new counter drop comment "outer address not routed by the Defender"
     }
 }

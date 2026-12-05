@@ -30,6 +30,8 @@
 sudo nft list ruleset > /root/trap-backup/nftables.before-isolation.nft
 ROLE=honeypot   # web | defender
 sudo install -m 0644 /opt/trap/deploy/isolation/$ROLE.nft /etc/trap/isolation.nft
+# web เท่านั้น: ใส่ MAC ของ NIC ฝั่ง inner ของ Defender (อ่านบน Defender: ip -o link show <inner nic>)
+[ "$ROLE" = web ] && sudo sed -i "s/__DEFENDER_INNER_MAC__/<MAC ของ Defender>/" /etc/trap/isolation.nft
 sudo nft --check --file /etc/trap/isolation.nft
 sudo cp /opt/trap/deploy/isolation/trap-isolation.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now trap-isolation
@@ -65,8 +67,10 @@ unshare -rn --kill-child bash deploy/isolation/netns-test.sh deploy/isolation
 ## ข้อจำกัดที่ยังเหลือ
 
 - ถ้าผู้โจมตีได้ root บน Honeypot VM จะถอดกฎบนเครื่องนั้นได้ จึงต้องมีกฎบน Web และ Defender ด้วย
-  แต่ยังปลอม source เป็น 192.168.56.x ส่งตรงไป Web ได้ (ไม่ได้ handshake กลับเพราะคำตอบวิ่งไป Defender)
-  ถ้าจะปิดสนิทต้องแยก Honeypot ไว้คนละ subnet/VLAN ให้ทุก packet ผ่าน Defender
+  การปลอม source เป็น 192.168.56.x ส่งตรงไป Web ถูกกันแล้ว (ธันวาคม 2026): `web.nft` รับ source วงนอก
+  เฉพาะ packet ที่มาจาก MAC ของ Defender (netns test มีกรณีนี้) เหลือเพียงกรณีที่ผู้โจมตีปลอม MAC ของ Defender ด้วย
+  ซึ่งต้องสลับ MAC บน VirtualBox internal network ได้ ถ้าจะปิดสนิทต้องแยก Honeypot ไว้คนละ subnet/VLAN
+  ให้ทุก packet ผ่าน forward chain ของ Defender
 - `web-honeypot` ยัง mount `/var/lib/trap` (ro) และ `/var/log/trap` (rw) ทั้งโฟลเดอร์ เพราะ
   `rabbit-hole.json` ถูกแทนแบบ atomic (rsync) และ logrotate สร้างไฟล์ log ใหม่ mount ทีละไฟล์จึงตามไม่ทัน
   การแคบลงต้องย้าย config/secret/log ไปโฟลเดอร์เฉพาะ ซึ่งยังไม่ได้ทำ
