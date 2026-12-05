@@ -186,6 +186,9 @@ Cowrie ปกติเสิร์ฟไฟล์ชุดเดียวให�
 
 ```bash
 sudo cp deploy/trap-rabbit-planner.service /etc/systemd/system/
+# ให้ planner และ Dashboard อ่าน decisions.jsonl ได้ (logrotate สร้างไฟล์ใหม่เป็น root:adm)
+sudo install -D -m 0644 deploy/trap-rabbit-planner.service.d/50-read-logs.conf /etc/systemd/system/trap-rabbit-planner.service.d/50-read-logs.conf
+sudo install -D -m 0644 deploy/trap-dashboard.service.d/50-read-logs.conf /etc/systemd/system/trap-dashboard.service.d/50-read-logs.conf
 sudo systemctl daemon-reload && sudo systemctl enable --now trap-rabbit-planner
 journalctl -u trap-rabbit-planner -f        # สถานะ: disabled / missing_api_key / ok
 
