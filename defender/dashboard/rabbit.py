@@ -326,7 +326,7 @@ class RabbitHoleService:
             kind = "error"
         elif row.get("skipped"):
             kind = "skipped"
-        elif picks:
+        elif picks or row.get("knobs"):
             kind = "jev"
         else:
             kind = "fallback"  # Jev answered but below min_confidence on every slot
@@ -334,7 +334,12 @@ class RabbitHoleService:
                 "goal": row.get("goal"), "goal_confidence": row.get("goal_confidence"),
                 "asked": row.get("asked"), "picks": picks,
                 "low": [{"from": where(x.get("slot")), "top": names.get(x.get("top"), x.get("top")),
-                         "confidence": x.get("confidence")} for x in low if isinstance(x, dict)],
+                         "confidence": x.get("confidence")} for x in low if isinstance(x, dict) and "slot" in x],
+                # Level 2: presentation knobs Jev settled (or was unsure about) in this round.
+                "knobs": [{"knob": k.get("knob"), "value": k.get("value"), "confidence": k.get("confidence")}
+                          for k in row.get("knobs") or [] if isinstance(k, dict)],
+                "knobs_low": [{"knob": x.get("knob"), "top": x.get("top"), "confidence": x.get("confidence")}
+                              for x in low if isinstance(x, dict) and "knob" in x],
                 "latency_ms": row.get("latency_ms"),
                 "detail": str(row.get("error") or row.get("skipped") or "")[:120]}
 
