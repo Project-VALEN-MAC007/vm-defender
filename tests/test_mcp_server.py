@@ -7,7 +7,7 @@ import re
 import tempfile
 import unittest
 
-from defender.mcp.server import Server, Tool, ToolError
+from defender.mcp.server import MAX_LINE, Server, Tool, ToolError
 from defender.mcp import trap_tools
 from defender.rabbit_hole import jev
 from defender.rabbit_hole.web import WebEngine
@@ -86,6 +86,51 @@ class ProtocolTests(unittest.TestCase):
         for reply in replies[1:4]:
             self.assertTrue(reply["result"]["isError"])
         self.assertEqual(replies[4]["error"]["code"], -32601)
+
+    def strict(self, raw: bytes) -> list:
+        def refuse(constant):
+            raise ValueError(f"non-strict JSON constant {constant}")
+        raw.decode("ascii")  # ASCII only
+        return [json.loads(line, parse_constant=refuse) for line in raw.decode("ascii").splitlines()]
+
+    def binary(self, payload: bytes) -> list:
+        stdout = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
+        self.server.serve(io.TextIOWrapper(io.BytesIO(payload), encoding="ascii"), stdout)
+        stdout.flush()
+        return self.strict(stdout.buffer.getvalue())
+
+    def test_request_ids_are_echoed_only_when_plain(self):
+        # Codex NO-GO #6: the id is caller text and was echoed unfiltered.
+        planted = "203.0.113.88"
+        replies = rpc(self.server, *[{"jsonrpc": "2.0", "id": ident, "method": "ping"} for ident in
+                                     (7, "req-7", f"id {planted}", planted, "a@b.example", True, 1.5,
+                                      [1], {"x": 1}, None, 2 ** 80, "x" * 65)])
+        self.assertNotIn(planted, json.dumps(replies))
+        self.assertNotIn("a@b.example", json.dumps(replies))
+        self.assertEqual([r["id"] for r in replies[:2]], [7, "req-7"])
+        for reply in replies[2:]:
+            self.assertIsNone(reply["id"])
+            self.assertEqual(reply["error"]["code"], -32600)
+
+    def test_hostile_bytes_never_end_the_session_and_replies_stay_strict_json(self):
+        # Codex NO-GO #6: decoding and encoding were outside the guard; NaN broke strict parsers.
+        def odd(arguments):
+            return {"nan": float("nan"), "inf": [float("inf"), -float("inf")], "ok": 1.5, "thai": "\u0e44\u0e17\u0e22"}
+        self.server.tools["odd"] = Tool("odd", "Odd numbers", {"type": "object"}, odd)
+        ping = b'{"jsonrpc":"2.0","id":99,"method":"ping"}\n'
+        payload = (b"\xff\xfe\x80 not utf-8\n" + ping +
+                   b"[" * 200000 + b"\n" + ping +                      # recursion bomb
+                   b'{"jsonrpc":"2.0","id":1,"method":"ping","params":NaN}\n' +
+                   b"x" * (MAX_LINE + 10) + b"\n" + ping +             # oversized line
+                   b'{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"odd"}}\n' + ping)
+        replies = self.binary(payload)
+        self.assertEqual([r.get("id") for r in replies if r.get("result") == {}], [99, 99, 1, 99, 99])
+        call = next(r for r in replies if r.get("id") == 5)["result"]
+        self.assertEqual(call["structuredContent"], {"nan": None, "inf": [None, None], "ok": 1.5,
+                                                     "thai": "\u0e44\u0e17\u0e22"})
+        self.assertNotIn("NaN", call["content"][0]["text"])
+        codes = [r["error"]["code"] for r in replies if "error" in r]
+        self.assertEqual(codes, [-32700, -32700, -32600])
 
     def test_bad_json_line(self):
         stdout = io.StringIO()
