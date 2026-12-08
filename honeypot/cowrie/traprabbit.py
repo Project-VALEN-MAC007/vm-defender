@@ -112,10 +112,12 @@ class Engine:
             return ctx["style"]
         styles = bundle.get("styles") or {}
         planned = self.style_for(ctx["ip"])
-        style = planned if planned in styles else "plain"
-        if style != "plain" or len(ctx["accessed"]) >= KNOB_GRACE_ACCESSES:
-            ctx["style"], ctx["style_by"] = style, "jev" if style != "plain" else "fallback"
-        return style
+        if planned is not None and planned in styles:  # Jev's pick, "plain" included: lock now
+            ctx["style"], ctx["style_by"] = planned, "jev"
+            return planned
+        if len(ctx["accessed"]) >= KNOB_GRACE_ACCESSES:
+            ctx["style"], ctx["style_by"] = "plain", "fallback"
+        return "plain"
 
     @staticmethod
     def new_context(ip: str, session: str, protocol: str) -> dict:
@@ -200,7 +202,7 @@ class Engine:
         if choices:
             event["clue_choices"] = [{"slot": name, **ctx["choices"][f"{item_id}.{name}"]} for name in choices]
         if ctx.get("style_by") is not None:
-            event["knobs"], event["knobs_by"] = {"style": ctx["style"]}, ctx["style_by"]
+            event["knobs"], event["knobs_by"] = {"style": ctx["style"]}, {"style": ctx["style_by"]}
         first = item_id not in ctx["accessed"]
         if first:
             ctx["accessed"].append(item_id)
@@ -215,7 +217,7 @@ class Engine:
             self.log(event)
         if item.get("kind") == "dir":
             return None
-        wording = (bundle.get("styles") or {}).get(style)
+        wording = (bundle.get("styles") or {}).get(style) or None  # "" = plain: the file's own wording
         return self.fill(item.get("template") or "", choices, bundle["items"], wording).encode("utf-8")
 
     def log(self, event: dict) -> None:

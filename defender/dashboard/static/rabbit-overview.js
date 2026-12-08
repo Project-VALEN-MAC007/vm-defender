@@ -127,13 +127,23 @@
 
   function gauge(v){const p=v==null?0:Math.round(v*100);return `<span class="jv-gauge" style="--p:${p}"><b>${v==null?'-':p+'%'}</b></span>`}
 
+  const KNOB_NAME={style:'สไตล์เบาะแส',richness:'ความหอมของเหยื่อ',naming:'ชื่อไฟล์'};
+  const KNOB_VALUE={plain:'ข้อความเดิม',forgotten:'โน้ตที่ลืมลบ',urgent:'ด่วน/ห้ามเผยแพร่',handover:'ส่งมอบงาน',casual:'บอกผ่านๆ',
+    normal:'ปกติ',rich:'ใหญ่ขึ้น ×2.5',bulk:'ใหญ่มาก ×5',as_is:'ชื่อเดิม',dated:'มีวันที่',final:'final_v2',bak:'.bak'};
+  function knobs(k){
+    const names=Object.keys(KNOB_NAME).filter(n=>k&&k[n]);
+    if(!names.length)return '<div class="empty">Jev ยังไม่ได้เลือก (ใช้หน้าตาเดิม)</div>';
+    return `<div class="jv-knobs">${names.map(n=>`<span class="jv-key jev" title="${escapeHtml(k[n].value)}${k[n].rule==='margin'?' · margin rule':''}">${escapeHtml(KNOB_NAME[n])}: <b>${escapeHtml(KNOB_VALUE[k[n].value]||k[n].value)}</b> ${pc(k[n].confidence)}</span>`).join(' ')}</div>`;
+  }
+
   function detail(a){
     const g=a.goal||{};
     const steps=(a.steps||[]).map(x=>`<li class="${x.by||''}"><span class="d">${x.depth??'·'}</span><code title="${escapeHtml(x.path||'')}">${escapeHtml(x.path||'-')}</code>${x.by==='jev'?`<em>Jev ${pc(x.confidence)}</em>`:x.by==='fallback'?'<em class="fb">สำรอง</em>':''}</li>`).join('');
     const next=(a.decisions||[]).map(dec=>`<div class="jv-pick"><div class="jv-from"><code>${escapeHtml(dec.from.path)}</code>${dec.seen?'<span class="pill deep">เปิดแล้ว</span>':''}</div>${dec.options.map(o=>`<div class="jv-opt ${o.chosen?'on':''}" title="${escapeHtml(o.path)}"><span>${o.chosen?'✓ ':''}${escapeHtml(short(o.path))}</span><div class="jv-track"><i style="width:${o.p==null?0:Math.round(o.p*100)}%"></i></div><b>${o.p==null?'-':Math.round(o.p*100)+'%'}</b></div>`).join('')}</div>`).join('');
     return `<div class="jv-dh">${gauge(g.confidence)}<div><code class="jv-ip">${escapeHtml(a.source_ip)}</code><strong>${escapeHtml(GOAL[g.label]||'ยังไม่ชัด')}</strong><small>${a.family==='shell'?'SSH/Telnet':a.family==='web'?'Web':'-'} · ลึก ${a.max_depth||0} ชั้น · ${num(a.sessions)} ช่วง</small></div></div>
       <h6>เส้นทาง</h6>${steps?`<ol class="jv-path-list">${steps}</ol>`:'<div class="empty">ยังไม่ได้เปิดเหยื่อ</div>'}
-      <h6>Jev เลือกเบาะแสถัดไป</h6>${next||'<div class="empty">ยังไม่มีทางแยกให้ตัดสิน</div>'}`;
+      <h6>Jev เลือกเบาะแสถัดไป</h6>${next||'<div class="empty">ยังไม่มีทางแยกให้ตัดสิน</div>'}
+      <h6>Jev เลือกหน้าตาเหยื่อ (ระดับ 2)</h6>${knobs(a.knobs)}`;
   }
 
   function log(d){

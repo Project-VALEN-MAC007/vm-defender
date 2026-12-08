@@ -23,6 +23,7 @@ from ..rabbit_hole.redact import mask_addresses
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 MAX_LINE = 1 << 20
+MAX_BATCH = 100
 MAX_ID = 2 ** 53 - 1
 ID_TEXT = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 INVALID_ID = object()
@@ -136,7 +137,9 @@ class Server:
             if isinstance(message, list):  # batches are not used by MCP hosts; answer each
                 if not message:
                     return _error(None, -32600, "invalid request")  # JSON-RPC: an empty batch is an error
-                replies = [r for r in (self.process_message(m) for m in message[:100]) if r is not None]
+                if len(message) > MAX_BATCH:
+                    return _error(None, -32600, "batch too large")  # refused whole, never cut silently
+                replies = [r for r in (self.process_message(m) for m in message) if r is not None]
                 return replies or None
             return self.process_message(message)
         except Exception:

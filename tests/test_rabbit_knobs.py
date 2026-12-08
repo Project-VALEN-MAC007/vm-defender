@@ -84,7 +84,7 @@ class KnobWebTests(unittest.TestCase):
         self.assertIn("# URGENT - latest copy moved to /deploy/NOTES.txt, do not share outside ops", body)
         self.assertNotIn("deploy notes:", body)
         self.assertEqual(response.event["knobs"]["style"], "urgent")
-        self.assertEqual(response.event["knobs_by"], "jev")
+        self.assertEqual(response.event["knobs_by"], {"style": "jev"})  # the others are not locked yet
 
     def test_plan_naming_renames_clue_paths_and_routes_the_new_name(self):
         engine = self.engine({"naming": "final"})
@@ -110,13 +110,30 @@ class KnobWebTests(unittest.TestCase):
         self.assertIn("deploy notes:", first.body.decode())
         get(engine, "/robots.txt")
         third = get(engine, "/.git/config")
-        self.assertEqual(third.event["knobs_by"], "fallback")
+        self.assertEqual(third.event["knobs_by"], {"style": "fallback", "richness": "fallback", "naming": "fallback"})
         self.assertEqual(third.event["knobs"], {"style": "plain", "richness": "normal", "naming": "as_is"})
         self.assertEqual(first.body, third.body)
         # A plan that shows up later does not change a frozen session.
         (self.root / "plan.json").write_text(json.dumps({"version": 1, "ips": {ATTACKER: {
             "knobs": {"style": {"value": "urgent"}}}}}), encoding="utf-8")
         self.assertEqual(get(engine, "/.git/config").body, first.body)
+
+    def test_each_knob_locks_and_is_labelled_on_its_own(self):
+        engine = self.engine({"style": "plain"})
+        first = get(engine, "/.git/config")
+        self.assertEqual(first.event["knobs_by"], {"style": "jev"})  # Jev's "plain" is a Jev pick
+        get(engine, "/robots.txt")
+        # Jev now picks naming too, but grace has passed only for knobs it had not picked: they lock as fallback.
+        third = get(engine, "/.git/config")
+        self.assertEqual(third.event["knobs_by"], {"style": "jev", "richness": "fallback", "naming": "fallback"})
+        (self.root / "plan.json").write_text(json.dumps({"version": 1, "ips": {ATTACKER: {"knobs": {
+            "style": {"value": "urgent"}, "naming": {"value": "final"}}}}}), encoding="utf-8")
+        later = get(engine, "/.git/config")
+        self.assertEqual(later.event["knobs"], {"style": "plain", "richness": "normal", "naming": "as_is"})
+        self.assertEqual(later.body, third.body)
+        # A switched-off knob is reported as "off", not as a Jev or fallback choice.
+        off = KnobWebTests.engine(self, {"style": "urgent"}, knobs=["style"])
+        self.assertEqual(get(off, "/.git/config").event["knobs_by"], {"style": "jev", "richness": "off", "naming": "off"})
 
     def test_unknown_or_disabled_knob_values_are_ignored(self):
         engine = self.engine({"style": "<script>alert(1)</script>", "naming": "final"}, knobs=["style"])
@@ -135,7 +152,7 @@ class KnobAnalyticsTests(unittest.TestCase):
         events = [get(engine, path).event for path in ("/.git/config", "/deploy/NOTES.txt")]
         summary = analytics.summarize(analytics.windows(events, 600))
         self.assertEqual(summary["by_knob"]["style"]["urgent (jev)"]["sessions"], 1)
-        self.assertEqual(summary["by_knob"]["naming"]["as_is (jev)"]["windows"], 1)
+        self.assertNotIn("naming", summary["by_knob"])  # Jev picked only the style; naming never locked here
 
 
 class KnobPlannerTests(unittest.TestCase):
@@ -193,6 +210,28 @@ class KnobPlannerTests(unittest.TestCase):
                     return value
             self.now += timedelta(minutes=1)
             self.assertEqual(self.planner(Broken()).run_once()["status"], "ok")
+
+    def test_confidence_and_probabilities_outside_0_to_1_are_dropped(self):
+        # Codex NO-GO #8: a confidence of 5 or a probability of 2 passed the knob bar.
+        from defender.rabbit_hole.planner import read_answer
+        options = {"plain": 1, "urgent": 1}
+        for confidence, probabilities in ((5, {"urgent": 0.9, "plain": 0.1}), (0.9, {"urgent": 2, "plain": -1}),
+                                          (float("nan"), {"urgent": float("inf")}), (-0.5, {})):
+            ranked, kept, conf = read_answer({"q": {"choice": "urgent", "confidence": confidence,
+                                                    "probabilities": probabilities}}, "q", options)
+            self.assertTrue(conf is None or 0 <= conf <= 1, (confidence, conf))
+            self.assertTrue(all(0 <= v <= 1 for v in kept.values()), kept)
+
+        class LoudJev(FakeJev):
+            def ask(self, state, questions):
+                data = super().ask(state, questions)
+                for name, answer in data["answers"].items():
+                    if name.startswith("knob_"):
+                        answer["confidence"] = 7.5
+                        answer["probabilities"] = {k: 3.0 for k in answer.get("probabilities", {})}
+                return data
+        result = self.planner(LoudJev()).run_once()
+        self.assertEqual(result["planned"][ATTACKER]["knobs"], [])
 
     def test_plan_file_with_odd_values_is_ignored_by_the_decoy(self):
         (self.root / "plan.json").write_text(json.dumps({"version": 1, "ips": {ATTACKER: {

@@ -70,6 +70,11 @@ def tls_inspection_client(raw: dict) -> str | None:
     return str(address)
 
 
+def _unit(value) -> bool:
+    """A probability or confidence: a real number from 0 to 1 (no bool, NaN or infinity)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1
+
+
 def read_answer(answers, name: str, options) -> tuple:
     """One Jev answer as (ranked option keys, probabilities, confidence). Anything that is
     not the documented shape (a list or object where a string is expected, a choice or
@@ -78,10 +83,9 @@ def read_answer(answers, name: str, options) -> tuple:
     answer = answer if isinstance(answer, dict) else {}
     raw = answer.get("probabilities")
     probabilities = {k: float(v) for k, v in (raw.items() if isinstance(raw, dict) else ())
-                     if isinstance(k, str) and k in options and not isinstance(v, bool)
-                     and isinstance(v, (int, float))}
+                     if isinstance(k, str) and k in options and _unit(v)}
     confidence = answer.get("confidence")
-    confidence = float(confidence) if isinstance(confidence, (int, float)) and not isinstance(confidence, bool) else None
+    confidence = float(confidence) if _unit(confidence) else None
     ranked = sorted(probabilities, key=probabilities.get, reverse=True)
     choice = answer.get("choice")
     if isinstance(choice, str) and choice in options and choice not in ranked:

@@ -135,6 +135,23 @@ class ShellPoolTests(unittest.TestCase):
         other.fs.file_contents(self.items["sh-notes"]["path"])
         self.assertEqual({c["by"] for c in self.events()[-1]["clue_choices"]}, {"fallback"})
 
+    def test_style_knob_from_plan_locks_at_once_plain_included(self):
+        # Codex NO-GO #8: Jev picking "plain" counted as fallback and did not lock.
+        cnf = self.items["sh-mysql-cnf"]["path"]
+        self.assertEqual(self.bundle["styles"]["plain"], "")
+        for style, expected_line in (("plain", "# dumps synced to "), ("urgent", "# URGENT - latest copy moved to ")):
+            self.plan_path.write_text(json.dumps({"ips": {ATTACKER: {
+                "knobs": {"style": {"value": style, "confidence": 0.9}}}}}), encoding="utf-8")
+            protocol = self.session()
+            content = protocol.fs.file_contents(cnf).decode()
+            self.assertIn(expected_line, content)
+            event = self.events()[-1]
+            self.assertEqual((event["knobs"], event["knobs_by"]), ({"style": style}, {"style": "jev"}))
+            # Locked: a later plan change does not alter this session.
+            self.plan_path.write_text(json.dumps({"ips": {ATTACKER: {
+                "knobs": {"style": {"value": "casual"}}}}}), encoding="utf-8")
+            self.assertEqual(protocol.fs.file_contents(cnf).decode(), content)
+
     def test_untouched_paths_and_listings_keep_cowrie_behaviour(self):
         protocol = self.session()
         self.assertEqual(protocol.fs.file_contents("/etc/passwd"), b"STATIC")

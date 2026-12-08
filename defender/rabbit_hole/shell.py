@@ -74,8 +74,9 @@ def shell_pool_bundle(config: RabbitConfig) -> dict:
     return {"version": 1, "salt": _plugin_salt(config), "max_depth": config.limits["max_depth"],
             "max_resources": config.limits["max_resources_per_session"], "items": items,
             # Level 2: clue wordings the plugin may use (only the style knob applies to shell files).
-            "styles": {key: option["text"] for key, option in knobs_mod.KNOBS["style"]["options"].items()
-                       if option["text"]} if "style" in knobs_mod.enabled(config.ai) else {}}
+            # "plain" maps to "" (keep the file's own wording) so Jev picking it is still a Jev pick.
+            "styles": {key: option["text"] or "" for key, option in knobs_mod.KNOBS["style"]["options"].items()}
+            if "style" in knobs_mod.enabled(config.ai) else {}}
 
 
 def _static_files(config: RabbitConfig) -> dict:

@@ -97,9 +97,13 @@ def windows(events: list, idle_timeout: int, now: datetime | None = None) -> lis
                     current["resources"].append(resource)
                 if event.get("followed_clue"):
                     current["clues_followed"].add(resource)
-                if isinstance(event.get("knobs"), dict) and not current.get("knobs"):
-                    current["knobs"] = {k: str(v) for k, v in event["knobs"].items()}
-                    current["knobs_by"] = event.get("knobs_by")
+                if isinstance(event.get("knobs"), dict):  # each knob: the first locked value wins
+                    by = event.get("knobs_by")
+                    for name, value in event["knobs"].items():
+                        if name not in current.setdefault("knobs", {}):
+                            current["knobs"][name] = str(value)
+                            current.setdefault("knobs_by", {})[name] = str(
+                                (by.get(name) if isinstance(by, dict) else by) or "unknown")
                 current["trail"].append({
                     "time": when.isoformat(), "resource": resource, "node_id": event.get("node_id"),
                     "scenario": event.get("scenario"), "depth": event.get("depth"),
@@ -143,7 +147,7 @@ def _finish(window: dict) -> dict:
         "scenarios": sorted(s for s in window["scenarios"] if s),
         "links": sorted(window["links"]), "denied_api_calls": window["denied"],
         "end_reason": window["end_reason"], "connection_seconds": window["connection_seconds"],
-        "knobs": window.get("knobs") or {}, "knobs_by": window.get("knobs_by"),
+        "knobs": window.get("knobs") or {}, "knobs_by": window.get("knobs_by") or {},
         "trail": window["trail"],
     }
 
@@ -265,7 +269,9 @@ def _knob_view(items: list, block) -> dict:
     groups = defaultdict(lambda: defaultdict(list))
     for item in items:
         for name, value in (item.get("knobs") or {}).items():
-            groups[name][f"{value} ({item.get('knobs_by') or 'unknown'})"].append(item)
+            by = item.get("knobs_by")
+            source = (by.get(name) if isinstance(by, dict) else by) or "unknown"
+            groups[name][f"{value} ({source})"].append(item)
     return {name: {value: block(rows) for value, rows in sorted(values.items())}
             for name, values in sorted(groups.items())}
 

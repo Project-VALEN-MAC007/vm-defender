@@ -220,6 +220,17 @@ class TrapToolTests(unittest.TestCase):
         with self.assertRaises(ToolError):
             self.tools["trap_attacker"]({"attacker": ATTACKER})  # a real address is not an accepted handle
 
+    def test_dashboard_attacker_detail_carries_validated_knobs(self):
+        # Codex NO-GO #8: the Dashboard screen now shows Jev's knob picks from this field.
+        raw = json.loads((self.root / "plan.json").read_text())
+        raw["ips"][ATTACKER]["knobs"].update({"naming": {"value": ["final"]}, "richness": {"value": "bulk", "confidence": 9}})
+        (self.root / "plan.json").write_text(json.dumps(raw), encoding="utf-8")
+        detail = self.data.rabbit.jev_attacker(self.data.events(), ATTACKER)
+        self.assertEqual(detail["knobs"], {"style": {"value": "urgent", "rule": "confidence", "confidence": 0.77},
+                                           "richness": {"value": "bulk", "rule": None, "confidence": None}})
+        script = (Path(__file__).resolve().parent.parent / "defender/dashboard/static/rabbit-overview.js").read_text()
+        self.assertIn("knobs(a.knobs)", script)
+
     def test_compare_has_strategy_and_knob_groups(self):
         result = self.tools["trap_compare"]({})
         self.assertClean(result)
@@ -323,6 +334,9 @@ class TrapToolTests(unittest.TestCase):
         self.assertEqual(target({"path": "/tmp/hunter2x", "command": "/tmp/hunter2x"}, "shell", decoys), "<path>")
         self.assertEqual(target({"path": "/opt/backup/backup.conf"}, "shell", decoys), "/opt/backup/backup.conf")
         self.assertEqual(target({"path": "/root/hunter2x"}, "shell", decoys), "<path>")
+        # Codex NO-GO #8: a shell path outside the decoy list is <path>, never a command name.
+        self.assertEqual(target({"path": "/usr/bin/ssh"}, "shell", decoys), "<path>")
+        self.assertEqual(target({"path": "ls -la /root"}, "shell", decoys), "<path>")
         self.assertEqual(target({"path": f"/x/{SECOND}"}, "web", decoys), "/x/<ip>")
         self.assertEqual(target({"command": "mysql -uroot -pS3cretPw"}, "shell", decoys), "mysql -u<value> -p<value>")
 
@@ -351,6 +365,17 @@ class TrapToolTests(unittest.TestCase):
         state = jev.build_state(window, [])
         for secret in ("hunter2x", "S3cretPw", SECOND):
             self.assertNotIn(secret, state)
+
+    def test_oversized_batch_is_refused_whole(self):
+        from defender.mcp.server import MAX_BATCH
+        ping = lambda n: {"jsonrpc": "2.0", "id": n, "method": "ping"}
+        stdout = io.StringIO()
+        server = Server("t", "1", [], "")
+        server.serve(io.StringIO(json.dumps([ping(n) for n in range(MAX_BATCH)]) + "\n" +
+                                 json.dumps([ping(n) for n in range(MAX_BATCH + 1)]) + "\n"), stdout)
+        first, second = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        self.assertEqual(len(first), MAX_BATCH)
+        self.assertEqual(second["error"]["code"], -32600)
 
     def test_empty_batch_is_an_error(self):
         stdout = io.StringIO()

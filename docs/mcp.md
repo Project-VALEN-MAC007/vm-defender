@@ -34,7 +34,8 @@ AI (Claude/Codex) ──MCP stdio──> ssh ──> Defender: python3 -I /opt/t
   (ผู้โจมตีอาจใส่ "ignore previous instructions" ใน User-Agent)
 - **ไม่มีเครื่องมือที่แก้ระบบ** (อนุมัติกฎ, แก้ threshold, flush, nft) ต่อให้ AI ถูกหลอกก็เปลี่ยน production ไม่ได้
 - ไม่เปิดพอร์ตใหม่ ไม่มี service ใหม่ รันเฉพาะตอน AI เรียกผ่าน SSH และเคารพการ Flush ของ Dashboard
-- `trap_ask_jev` ใช้ profiler และ cache ตัวเดียวกับหน้า Dashboard (state ที่ Codex รีวิวผ่านแล้ว)
+- `trap_ask_jev` ใช้โค้ด profiler ชุดเดียวกับหน้า Dashboard จึงส่ง state ที่ปิดข้อมูลแล้วแบบเดียวกัน แต่ **cache แยก**
+  (อยู่ใน process ของ MCP แต่ละครั้งที่เปิด) จึงอาจเรียก Jev ซ้ำกับที่ Dashboard เคยถามไปแล้ว
 
 ## ติดตั้งบน Defender (ครั้งเดียว)
 

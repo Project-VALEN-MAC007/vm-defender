@@ -61,8 +61,8 @@ class SessionState:
     depths: dict = field(default_factory=dict)
     reveal_meta: dict = field(default_factory=dict)
     # Level 2 knobs (style, richness, naming), frozen once Jev picked them or after a few requests.
-    knobs: dict = field(default_factory=dict)
-    knobs_by: str | None = None
+    knobs: dict = field(default_factory=dict)      # knob -> locked value
+    knobs_by: dict = field(default_factory=dict)   # knob -> "jev" | "fallback" | "off"
     renames: dict = field(default_factory=dict)   # item id -> renamed path
     aliases: dict = field(default_factory=dict)   # renamed path -> item id
 
@@ -372,20 +372,30 @@ class WebEngine:
     KNOB_GRACE_REQUESTS = 2
 
     def _knobs(self, state: SessionState, source_ip) -> dict:
-        """Level 2 knobs for this session. Jev's picks are frozen as soon as the plan
-        has them; without a plan the defaults are frozen after a couple of requests
-        so the decoy stops changing under the attacker."""
-        if state.knobs_by is not None:
-            return state.knobs
-        names = knobs_mod.enabled(self.config.ai)
-        planned = {n: v for n, v in self.plans.knobs_for_ip(str(source_ip or "")).items() if n in names}
-        values = {n: planned.get(n, knobs_mod.default(n)) for n in knobs_mod.NAMES}
-        if planned or len(state.accessed) >= self.KNOB_GRACE_REQUESTS:
-            state.knobs, state.knobs_by = values, "jev" if planned else "fallback"
-            state.renames = knobs_mod.rename_map(self.pool.items.values(), values["naming"],
-                                                 self.deployment.day(-1))
-            state.aliases = {new: iid for iid, new in state.renames.items()}
-        return values
+        """Level 2 knobs for this session, each locked on its own: a knob Jev has picked
+        (its plan value, "plain" included) locks as "jev" at once; one Jev has not picked
+        yet stays at its default and locks as "fallback" after a couple of requests, so
+        the decoy stops changing under the attacker; a switched-off knob is "off"."""
+        if len(state.knobs_by) < len(knobs_mod.NAMES):
+            names = knobs_mod.enabled(self.config.ai)
+            planned = {n: v for n, v in self.plans.knobs_for_ip(str(source_ip or "")).items() if n in names}
+            grace = len(state.accessed) >= self.KNOB_GRACE_REQUESTS
+            for name in knobs_mod.NAMES:
+                if name in state.knobs_by:
+                    continue
+                if name not in names:
+                    state.knobs[name], state.knobs_by[name] = knobs_mod.default(name), "off"
+                elif name in planned:
+                    state.knobs[name], state.knobs_by[name] = planned[name], "jev"
+                elif grace:
+                    state.knobs[name], state.knobs_by[name] = knobs_mod.default(name), "fallback"
+                else:
+                    continue
+                if name == "naming":
+                    state.renames = knobs_mod.rename_map(self.pool.items.values(), state.knobs[name],
+                                                         self.deployment.day(-1))
+                    state.aliases = {new: iid for iid, new in state.renames.items()}
+        return {n: state.knobs.get(n, knobs_mod.default(n)) for n in knobs_mod.NAMES}
 
     def _route_pool(self, method, path, headers, body, state, faker, event, out) -> tuple:
         pool = self.pool
@@ -440,8 +450,8 @@ class WebEngine:
             event["action"] = "call_api_denied"
             return 401, json.dumps({"error": f"missing or invalid {name}"}).encode()
         choices = self._choose(item, state, event.get("source_ip"), depth)
-        if state.knobs_by is not None:
-            event["knobs"], event["knobs_by"] = dict(state.knobs), state.knobs_by
+        if state.knobs_by:
+            event["knobs"], event["knobs_by"] = dict(state.knobs), dict(state.knobs_by)
         if choices:
             event["clue_choices"] = [{"slot": name, **state.choices[pool_mod.slot_key(item.id, name)]}
                                      for name in choices]

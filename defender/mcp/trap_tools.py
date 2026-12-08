@@ -11,8 +11,8 @@ What a model connected here can and cannot see:
 * Nothing here changes TRAP. There are no tools to approve rules, change
   thresholds, flush data or touch nftables: text inside attacker logs could
   otherwise steer a model into changing production.
-* Asking Jev goes through the Dashboard's profiler (same redacted state, same
-  cache) and is rate limited per process.
+* Asking Jev uses the Dashboard's profiler code (same redacted state) with its
+  own cache inside this process, and is rate limited per process.
 """
 from __future__ import annotations
 
@@ -115,7 +115,7 @@ def step_target(step: dict, channel: str, decoy_paths) -> str:
         return command_shape(str(command)[:512])[:200]
     path = str(step.get("path") or "")[:512]
     if channel != "web":
-        return path if path in decoy_paths else command_shape(path)[:200]
+        return path if path in decoy_paths else "<path>"
     return mask(path)[:200]
 
 

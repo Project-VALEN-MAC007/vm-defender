@@ -13,6 +13,7 @@ from ..rabbit_hole import config as rabbit_config
 from ..rabbit_hole import shell as rabbit_shell
 from ..rabbit_hole import custom
 from ..rabbit_hole import jev
+from ..rabbit_hole import knobs as rabbit_knobs
 from ..rabbit_hole import pool as rabbit_pool
 from ..rabbit_hole.render import Faker, render
 from ..rabbit_hole.scenario import parse as parse_scenario, resolve_paths
@@ -398,14 +399,23 @@ class RabbitHoleService:
         # One time-ordered story: what Jev placed (planner log, immediate) and what the attacker
         # opened (Honeypot log, arrives with the next sync).
         timeline = [{"timestamp": e["timestamp"], "type": "plan", **{k: e[k] for k in
-                     ("kind", "goal", "goal_confidence", "picks", "low", "latency_ms", "detail")}}
+                     ("kind", "goal", "goal_confidence", "picks", "low", "knobs", "knobs_low", "latency_ms",
+                      "detail")}}
                     for e in self.plan_log(ip, limit=30)]
         for step in trail[-30:]:
             timeline.append({"timestamp": step.get("time"), "type": "open", "path": step.get("path"),
                              "depth": step.get("depth"), "by": step.get("clue_by"),
                              "confidence": step.get("clue_confidence"), "followed": bool(step.get("followed_clue"))})
         timeline.sort(key=lambda e: str(e.get("timestamp") or ""), reverse=True)
-        return {"source_ip": ip, "updated": plan.get("updated"), "goal": plan.get("goal") or {},
+        knobs = {}
+        for name, pick in (plan.get("knobs") or {}).items() if isinstance(plan.get("knobs"), dict) else ():
+            value = pick.get("value") if isinstance(pick, dict) else None
+            if name in rabbit_knobs.KNOBS and isinstance(value, str) and value in rabbit_knobs.KNOBS[name]["options"]:
+                confidence = pick.get("confidence")
+                knobs[name] = {"value": value, "rule": pick.get("rule") if pick.get("rule") in ("confidence", "margin") else None,
+                               "confidence": confidence if isinstance(confidence, (int, float)) and
+                               not isinstance(confidence, bool) and 0 <= confidence <= 1 else None}
+        return {"source_ip": ip, "updated": plan.get("updated"), "goal": plan.get("goal") or {}, "knobs": knobs,
                 "timeline": timeline[:40],
                 "family": window.get("family"), "max_depth": window.get("max_depth") or 0,
                 "window": window.get("id"), "sessions": len(windows),
