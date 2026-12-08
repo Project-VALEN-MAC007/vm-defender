@@ -279,13 +279,13 @@ class PlannerTests(unittest.TestCase):
         for value in secrets_typed + [ATTACKER]:
             self.assertNotIn(value, text, value)
         step = json.loads(text)["decoy_steps"][0]
-        shape = {q["name"]: q for q in step["query"]}
-        self.assertEqual(shape["ip"]["value"], "ip")
-        self.assertEqual(shape["email"]["value"], "email")
-        self.assertEqual(shape["key"]["value"], "hex")
-        self.assertEqual(shape["tok"]["value"], "token")
-        self.assertEqual(shape["id"]["signals"], ["sql"])
-        self.assertEqual(shape["next"]["signals"], ["traversal"])
+        # Codex NO-GO #12: names outside COMMON_PARAMS are <param>, never the typed word.
+        self.assertEqual([q["name"] for q in step["query"]],
+                         ["<param>", "<param>", "email", "key", "<param>", "<param>", "id", "next"])
+        self.assertEqual([q["value"] for q in step["query"]][:5], ["ip", "ip", "email", "hex", "token"])
+        self.assertEqual(step["query"][6]["signals"], ["sql"])
+        self.assertEqual(step["query"][7]["signals"], ["traversal"])
+        self.assertNotIn("Bangkok", text)
         # Codex NO-GO #11: paths and user agents are labels only, not masked free text.
         self.assertEqual(step["path"], "/backup/<seg>/<seg>/<seg>")
         self.assertEqual(json.loads(text)["user_agent_family"], "client:curl")
@@ -299,15 +299,16 @@ class PlannerTests(unittest.TestCase):
         from defender.rabbit_hole.planner import query_shape
         from defender.rabbit_hole.redact import mask
         self.assertEqual(query_shape(""), [])
-        self.assertEqual(query_shape("a=&b=12"), [{"name": "a", "value": "empty", "length": 0},
-                                                 {"name": "b", "value": "int", "length": 2}])
+        self.assertEqual(query_shape("q=&id=12"), [{"name": "q", "value": "empty", "length": 0},
+                                                  {"name": "id", "value": "int", "length": 2}])
         self.assertEqual(query_shape("x=%3Cscript%3Ealert(1)%3C/script%3E")[0]["signals"], ["xss"])
         self.assertEqual(query_shape("cmd=ls%3Bcat%20/etc/passwd")[0]["signals"], ["command", "traversal"])
-        self.assertEqual(query_shape("%3Cweird%3E=1")[0]["name"], "<odd>")
+        self.assertEqual(query_shape("%3Cweird%3E=1")[0]["name"], "<param>")
         # Names are attacker-typed too (dummy values only).
         names = [e["name"] for e in query_shape(
-            "198.51.100.7=1&abcdefghijklmnopqrstuvwxyz0123=1&Passw0rdX9=1&page=2&user[name]=a")]
-        self.assertEqual(names, ["<ip>", "<token>", "<odd>", "page", "user[name]"])
+            "198.51.100.7=1&abcdefghijklmnopqrstuvwxyz0123=1&Passw0rdX9=1&page=2&user[name]=a"
+            "&Winter=1&user[Winter]=1&ID=3")]
+        self.assertEqual(names, ["<ip>", "<token>", "<param>", "page", "user[name]", "<param>", "user[<param>]", "id"])
         # IPv6 in every written form (documentation ranges only).
         for typed in ("2001:db8::1", "::1", "fe80::1%eth0", "[2001:db8::5]:8080", "::ffff:192.0.2.1",
                       "1::", "2001:db8:0:0:0:0:0:1", "see ::1.", "2001:db8::9:", "x2001:db8::7"):

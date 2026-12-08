@@ -100,7 +100,9 @@ def activity(steps) -> dict:
     gaps = sorted((b - a).total_seconds() for a, b in zip(times, times[1:]))
     total = len(steps)
     summary = {"requests": total,
-               "distinct_paths": len({s.get("path") for s in steps}),
+               # Counted on a keyed digest of the raw path (path_key, never sent), not on the
+               # reduced label: /a and /b are two paths even though both read /<seg>.
+               "distinct_paths": len({s.get("path_key") or s.get("path") for s in steps}),
                "followed_clues": sum(1 for s in steps if s.get("followed_clue")),
                "error_responses": sum(1 for s in steps if int(s.get("status") or 0) >= 400),
                "with_query": sum(1 for s in steps if s.get("query"))}
@@ -290,6 +292,8 @@ class Planner:
                     attacker.user_agent = agent_family(row.get("user_agent"))
                 attacker.steps.append({"time": when, "method": method_name(row.get("method")),
                                        "path": path_shape(row.get("path"), self.known_paths),
+                                       "path_key": hashlib.sha256(str(row.get("path") or "").encode(
+                                           "utf-8", "replace")).hexdigest()[:16],
                                        "path_signals": path_signals(row.get("path")),
                                        "query": query_shape(row.get("query")),
                                        "action": row.get("action"),

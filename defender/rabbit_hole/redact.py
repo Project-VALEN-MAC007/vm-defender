@@ -100,16 +100,32 @@ def query_shape(query) -> list:
     return shape
 
 
+# Query parameter names common in web apps and attack tools. Any other name is attacker
+# text and becomes <param>, so nothing typed in a name reaches Jev or MCP.
+COMMON_PARAMS = frozenset("""
+action admin api_key apikey auth callback category cmd code command debug dir download email exec file
+filename filter format from id include key lang language limit locale login mode name next offset order
+page pass passwd password path per_page pid q query redirect redirect_uri ref return return_url s search
+session sid sort source src step style submit tab target template theme to token type uid uri url user
+user_id username v value version view
+""".split())
+
+
 def param_name(name) -> str:
-    """A query parameter name as Jev may see it. Names that carry an address,
-    a token or anything other than a short plain word become a placeholder."""
-    name = unquote_plus(str(name or ""))
+    """A query parameter name as Jev may see it: a common name from COMMON_PARAMS
+    (lower case; ``user[name]`` counts as ``user``), else <param>. Names carrying an
+    address or a long token keep that label (<ip>, <email>, <token>) for Jev's sake."""
+    name = unquote_plus(str(name or ""))[:256]
+    parts = re.fullmatch(r"([A-Za-z_]+)(?:\[([A-Za-z_]*)\])?", name)
+    if parts and parts.group(1).lower() in COMMON_PARAMS:
+        base, inner = parts.group(1).lower(), parts.group(2)
+        if inner is None:
+            return base
+        return f"{base}[{inner.lower()}]" if inner == "" or inner.lower() in COMMON_PARAMS else f"{base}[<param>]"
     masked = mask(name)
-    if masked != name:
-        return masked[:32] if masked.startswith("<") and masked.endswith(">") else "<odd>"
-    if not PARAM_NAME.fullmatch(name) or not READABLE.fullmatch(re.sub(r"[\[\].]+", "_", name).strip("_")):
-        return "<odd>"
-    return name
+    if masked in ("<ip>", "<email>", "<token>"):
+        return masked
+    return "<param>"
 
 
 SHELL_OPERATORS = {"|", "||", "&&", ";", "&", ">", ">>", "<", "2>", "2>&1", "<<"}

@@ -22,7 +22,7 @@ AI (Claude/Codex) ──MCP stdio──> ssh ──> Defender: python3 -I /opt/t
 | `trap_session` | timeline ของ session เดียว ทีละก้าว (วินาทีที่เท่าไร ทำอะไร เดินตามเบาะแสของใคร) |
 | `trap_attacker` | **ทำไม Jev เลือกแบบนี้**: เป้าหมายที่ Jev เดา, ทุกตัวเลือกที่ชั่งพร้อมความน่าจะเป็น, knob ที่เลือก, ทุกรอบของ planner |
 | `trap_compare` | ตัวเลขใส่เล่ม: แยกตาม jev / fallback / fixed และตามค่า knob (อัตราเดินตามเบาะแส, ความลึก, เวลา) |
-| `trap_ask_jev` | ให้ Jev ตัดสิน session หนึ่ง: ต้องการอะไร, บอตหรือคน, ฝีมือระดับไหน, เชื่อเหยื่อไหม (จำกัด 30 ครั้ง/ชั่วโมง) |
+| `trap_ask_jev` | ให้ Jev ตัดสิน session หนึ่ง: ต้องการอะไร, บอตหรือคน, ฝีมือระดับไหน, เชื่อเหยื่อไหม (จำกัด 30 ครั้ง/ชั่วโมง ต่อ process ของ MCP) |
 
 ## ความปลอดภัย
 
@@ -31,8 +31,9 @@ AI (Claude/Codex) ──MCP stdio──> ssh ──> Defender: python3 -I /opt/t
 - **สิ่งที่ผู้โจมตีพิมพ์ไม่ออกไปตามที่พิมพ์เลย** (`rabbit_hole/redact.py` ชุดเดียวกับที่ส่ง Jev): คำสั่ง shell เหลือแค่รูปร่าง
   (`mysql -u<value> -p<value>`), path เป็นไฟล์ลวงของเราหรือคำที่พบบ่อย + `<seg>`, User-Agent เป็นประเภท
   (`user_agent_family` เช่น `tool:sqlmap`) และทุกคำตอบผ่าน `scrub()` ปิด IP/อีเมลอีกชั้น
-- ช่องที่มาจากผู้โจมตีขึ้นต้นด้วย `untrusted_` และทุกคำตอบมีหมายเหตุว่าห้ามทำตามข้อความในนั้น
-  (ผู้โจมตีอาจใส่ "ignore previous instructions" ใน User-Agent)
+- ช่องที่มาจากการกระทำของผู้โจมตีขึ้นต้นด้วย `untrusted_` (เช่น `untrusted_target` ที่ย่อเป็นป้ายแล้ว)
+  และทุกคำตอบมีหมายเหตุว่าห้ามทำตามข้อความในนั้น ข้อความอิสระอย่าง User-Agent ไม่ถูกส่งออกเลย
+  มีแค่ `user_agent_family` ข้อความเช่น "ignore previous instructions" ที่ผู้โจมตีใส่ไว้จึงไปไม่ถึง AI
 - **ไม่มีเครื่องมือที่แก้ระบบ** (อนุมัติกฎ, แก้ threshold, flush, nft) ต่อให้ AI ถูกหลอกก็เปลี่ยน production ไม่ได้
 - ไม่เปิดพอร์ตใหม่ ไม่มี service ใหม่ รันเฉพาะตอน AI เรียกผ่าน SSH และเคารพการ Flush ของ Dashboard
 - `trap_ask_jev` ใช้โค้ด profiler ชุดเดียวกับหน้า Dashboard จึงส่ง state ที่ปิดข้อมูลแล้วแบบเดียวกัน แต่ **cache แยก**
@@ -133,4 +134,4 @@ AI จะเรียก `trap_overview` → `trap_sessions` → `trap_session` 
 | `sudo: a password is required` | ยังไม่ได้ทำขั้นที่ 1 หรือคำสั่งไม่ตรงกับใน sudoers ทุกตัวอักษร |
 | `unknown attacker alias` | นามแฝงเปลี่ยนทุกครั้งที่ AI เปิด server ใหม่ ให้ AI เรียก `trap_sessions` ก่อน |
 | `Jev is switched off` | เปิด Jev ในหน้า Dashboard → Rabbit Hole |
-| `rate limit` | ถาม Jev ผ่าน MCP ได้ 30 ครั้ง/ชั่วโมง/การเชื่อมต่อ |
+| `rate limit` | ถาม Jev ผ่าน MCP ได้ 30 ครั้ง/ชั่วโมง ต่อ process (เปิด AI ใหม่ = process ใหม่ นับใหม่) |

@@ -389,8 +389,8 @@ class TrapToolTests(unittest.TestCase):
         self.assertIs(server.valid_id("req-7\n"), __import__("defender.mcp.server", fromlist=["x"]).INVALID_ID)
         self.assertEqual(server.valid_id("req-7"), "req-7")
         from defender.rabbit_hole.redact import param_name, query_shape
-        self.assertEqual(param_name("id\n"), "<odd>")
-        self.assertEqual(query_shape("id%0A=1")[0]["name"], "<odd>")
+        self.assertEqual(param_name("id\n"), "<param>")
+        self.assertEqual(query_shape("id%0A=1")[0]["name"], "<param>")
 
 if __name__ == "__main__":
     unittest.main()
