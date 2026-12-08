@@ -58,12 +58,13 @@ class Server:
             return _result(ident, {"tools": [tool.listing() for tool in self.tools.values()]})
         if method == "tools/call":
             return _result(ident, self.call(params))
-        return _error(ident, -32601, f"method not found: {method}")
+        return _error(ident, -32601, "method not found")  # the name is caller text: never echoed
 
     def call(self, params: dict) -> dict:
-        tool = self.tools.get(params.get("name"))
+        name = params.get("name")
+        tool = self.tools.get(name) if isinstance(name, str) else None
         if tool is None:
-            return _tool_error(f"unknown tool {params.get('name')!r}")
+            return _tool_error("unknown tool")  # the name is caller text: never echoed
         arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
         try:
             value = self.sanitize(tool.handler(arguments))
@@ -74,6 +75,16 @@ class Server:
             return _tool_error(f"{type(exc).__name__}: internal error")
         return {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False, default=str)}],
                 "structuredContent": value, "isError": False}
+
+    def safe_handle(self, message) -> dict | None:
+        """handle() that can never end the STDIO session: any failure becomes a JSON-RPC error."""
+        try:
+            return self.handle(message)
+        except Exception:
+            print(self.sanitize(traceback.format_exc()), file=sys.stderr)
+            ident = message.get("id") if isinstance(message, dict) else None
+            return _error(ident if isinstance(ident, (str, int)) and not isinstance(ident, bool) else None,
+                          -32603, "internal error")
 
     # ---------- STDIO loop ----------
     def serve(self, stdin=None, stdout=None) -> None:
@@ -90,10 +101,10 @@ class Server:
                     reply = _error(None, -32700, "parse error")
                 else:
                     if isinstance(message, list):  # batches are not used by MCP hosts; answer each
-                        replies = [r for r in (self.handle(m) for m in message) if r is not None]
+                        replies = [r for r in (self.safe_handle(m) for m in message) if r is not None]
                         reply = replies or None
                     else:
-                        reply = self.handle(message)
+                        reply = self.safe_handle(message)
             if reply is not None:
                 stdout.write(json.dumps(reply, ensure_ascii=False, default=str) + "\n")
                 stdout.flush()

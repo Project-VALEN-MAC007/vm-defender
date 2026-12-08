@@ -67,6 +67,26 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(replies[3]["result"]["content"][0]["text"], "refused")
         self.assertNotIn("203.0.113.5", json.dumps(replies[4]))  # exception text is not sent to the model
 
+    def test_caller_text_is_never_echoed_and_odd_shapes_never_end_the_session(self):
+        # Codex NO-GO #5: unknown method/tool names came back in errors; a list or object as the
+        # tool name raised before any JSON-RPC error and ended the STDIO session.
+        planted = "203.0.113.77"
+        replies = rpc(self.server,
+                      {"jsonrpc": "2.0", "id": 1, "method": f"x/{planted}"},
+                      {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": f"t {planted}"}},
+                      {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": ["echo"]}},
+                      {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": {"a": 1}}},
+                      {"jsonrpc": "2.0", "id": 5, "method": ["tools/list"]},
+                      {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "echo", "arguments": [1]}},
+                      [{"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": {"x": 1}}}, "junk"],
+                      {"jsonrpc": "2.0", "id": 8, "method": "ping"})
+        self.assertNotIn(planted, json.dumps(replies))
+        self.assertEqual(replies[-1], {"jsonrpc": "2.0", "id": 8, "result": {}})  # still serving
+        self.assertEqual(replies[0]["error"]["code"], -32601)
+        for reply in replies[1:4]:
+            self.assertTrue(reply["result"]["isError"])
+        self.assertEqual(replies[4]["error"]["code"], -32601)
+
     def test_bad_json_line(self):
         stdout = io.StringIO()
         self.server.serve(io.StringIO("{not json\n"), stdout)
@@ -221,6 +241,13 @@ class TrapToolTests(unittest.TestCase):
         self.assertIsNone(answer["model"])
         self.assertIsNone(answer["intent"]["label"])
         self.assertEqual(answer["intent"]["probabilities"], {"recon": 0.2})
+
+    def test_scrub_masks_ipv4_next_to_punctuation_letters_or_extra_groups(self):
+        for typed, expected in (("from 192.0.2.9.", "from <ip>."), ("(192.0.2.9),", "(<ip>),"),
+                                ("x192.0.2.9y", "x<ip>y"), ("192.0.2.9.5", "<ip>"), ("192.0.2.95555", "<ip>"),
+                                ("192.0.2.9:8080", "<ip>:8080"), ("v1.18.0", "v1.18.0"),
+                                ("2026-11-19T03:00:00+00:00", "2026-11-19T03:00:00+00:00")):
+            self.assertEqual(trap_tools.scrub(typed), expected, typed)
 
     def test_scrub_masks_addresses_but_keeps_ids_and_times(self):
         value = {f"k {SECOND}": [f"to {SECOND}", "fe80::1%eth0", "a@b.example", "2026-11-19T03:00:00+00:00",

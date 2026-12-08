@@ -13,7 +13,9 @@ import re
 from urllib.parse import parse_qsl, unquote_plus
 
 MAX_QUERY_PARAMS = 8
-IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])")
+# Any run of four or more dotted numbers is masked, so neither a sentence dot, a letter
+# or digits right after the address, nor extra groups (10.0.0.1.5) can hide one.
+IPV4 = re.compile(r"(?<!\d)(?:\d{1,3}\.){3,}\d+")
 # IPv6 candidates in any written form (full, compressed ::, IPv4 tail, %zone),
 # checked with ipaddress so only real addresses are masked.
 IPV6 = re.compile(r"(?<![0-9A-Fa-f:])\[?(?=[0-9A-Fa-f:.]*:[0-9A-Fa-f.]*:)[0-9A-Fa-f:.]{2,45}(?:%[\w.-]+)?\]?")
