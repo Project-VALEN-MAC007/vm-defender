@@ -32,10 +32,10 @@ from typing import Callable
 from . import jev
 from . import pool as pool_mod
 from .config import RabbitConfig
+from .redact import mask, query_shape
 
 MAX_QUESTIONS = 12
 MAX_STEPS = 40
-MAX_QUERY = 120
 INSTRUCTIONS = (
     "An attacker was redirected into a decoy server (web or SSH/Telnet shell honeypot). The state below is what they did. "
     "A decoy file the attacker may open next contains a clue: {where}. Pick the decoy resource this clue "
@@ -248,7 +248,7 @@ class Planner:
                 self.attackers[ip].alerts[key] += 1
                 http = row.get("http") or {}
                 if http.get("http_user_agent"):
-                    self.attackers[ip].user_agent = str(http["http_user_agent"])[:200]
+                    self.attackers[ip].user_agent = mask(http["http_user_agent"])[:200]
         for tail in self.tails["web"]:
             for row in tail.read():
                 if row.get("event") not in {"rabbit_hole.web", "rabbit_hole.shell"}:
@@ -260,9 +260,9 @@ class Planner:
                 attacker.families.add("web" if row["event"] == "rabbit_hole.web" else "shell")
                 when = _stamp(row.get("timestamp"))
                 attacker.touch(when)
-                attacker.user_agent = str(row.get("user_agent") or attacker.user_agent or "")[:200]
-                attacker.steps.append({"time": when, "method": row.get("method"), "path": str(row.get("path") or "")[:200],
-                                       "query": str(row.get("query") or "")[:MAX_QUERY],
+                attacker.user_agent = mask(row.get("user_agent") or attacker.user_agent or "")[:200]
+                attacker.steps.append({"time": when, "method": row.get("method"), "path": mask(row.get("path"))[:200],
+                                       "query": query_shape(row.get("query")),
                                        "action": row.get("action"),
                                        "category": row.get("category"), "status": row.get("status"),
                                        "followed_clue": bool(row.get("followed_clue"))})

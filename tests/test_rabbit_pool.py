@@ -258,8 +258,60 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(state["activity"]["requests"], 3)
         self.assertEqual(state["activity"]["followed_clues"], 2)
         self.assertEqual(state["activity"]["median_gap_seconds"], 4.0)
-        self.assertEqual(state["decoy_steps"][2]["query"], "download=1")
+        self.assertEqual(state["decoy_steps"][2]["query"], [{"name": "download", "value": "int", "length": 1}])
         self.assertNotIn("query", state["decoy_steps"][0])
+
+    def test_state_never_carries_typed_values_addresses_or_tokens(self):
+        # Dummy values only. None of them may reach Jev as typed.
+        secrets_typed = ["10.31.7.99", "fe80::1:2:3", "alice.lab@example.test", "0123456789abcdef0123456789abcdef",
+                         "dGhpcy1pcy1hLWZha2UtdG9rZW4tMTIzNDU2", "Bangkok-Office-42"]
+        query = ("ip=10.31.7.99&v6=fe80::1:2:3&email=alice.lab%40example.test"
+                 "&key=0123456789abcdef0123456789abcdef&tok=dGhpcy1pcy1hLWZha2UtdG9rZW4tMTIzNDU2"
+                 "&note=Bangkok-Office-42&id=1%20UNION%20SELECT%201,2--&next=../../etc/passwd")
+        row = {"event": "rabbit_hole.web", "source_ip": ATTACKER, "session_id": "s", "method": "GET",
+               "timestamp": self.now.isoformat(), "status": 200, "query": query,
+               "path": "/backup/10.31.7.99/alice.lab@example.test/0123456789abcdef0123456789abcdef",
+               "user_agent": "curl/8.5 (from 10.31.7.99)"}
+        (self.root / "web.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+        planner = self.planner(FakeJev())
+        planner.ingest()
+        text = planner.state(planner.attackers[ATTACKER])
+        for value in secrets_typed + [ATTACKER]:
+            self.assertNotIn(value, text, value)
+        step = json.loads(text)["decoy_steps"][0]
+        shape = {q["name"]: q for q in step["query"]}
+        self.assertEqual(shape["ip"]["value"], "ip")
+        self.assertEqual(shape["email"]["value"], "email")
+        self.assertEqual(shape["key"]["value"], "hex")
+        self.assertEqual(shape["tok"]["value"], "token")
+        self.assertEqual(shape["id"]["signals"], ["sql"])
+        self.assertEqual(shape["next"]["signals"], ["traversal"])
+        self.assertEqual(step["path"], "/backup/<ip>/<email>/<token>")
+        self.assertIn("<ip>", json.loads(text)["user_agent"])
+        # The same run asks Jev with this state only.
+        planner.run_once()
+        sent = " ".join(state for state, _ in planner.client.calls)
+        for value in secrets_typed:
+            self.assertNotIn(value, sent, value)
+
+    def test_query_shape_and_mask(self):
+        from defender.rabbit_hole.planner import mask, query_shape
+        self.assertEqual(query_shape(""), [])
+        self.assertEqual(query_shape("a=&b=12"), [{"name": "a", "value": "empty", "length": 0},
+                                                 {"name": "b", "value": "int", "length": 2}])
+        self.assertEqual(query_shape("x=%3Cscript%3Ealert(1)%3C/script%3E")[0]["signals"], ["xss"])
+        self.assertEqual(query_shape("cmd=ls%3Bcat%20/etc/passwd")[0]["signals"], ["command", "traversal"])
+        self.assertEqual(query_shape("%3Cweird%3E=1")[0]["name"], "<odd>")
+        self.assertEqual(len(query_shape("&".join(f"p{i}=1" for i in range(30)))), 8)
+        self.assertEqual(mask("GET /x?u=bob@example.test from 192.0.2.7"), "GET /x?u=<email> from <ip>")
+        self.assertEqual(mask("/robots.txt"), "/robots.txt")
+        self.assertEqual(mask("/internal/admin-1a2b3c/"), "/internal/admin-1a2b3c/")
+        for name in ("pharmacy_dispense_2026-12-06.csv", "customer_contacts_2026-10-29.csv",
+                     "students_active_2026-12-05.xlsx", "/exports/users_export_2026-11-08.csv"):
+            self.assertEqual(mask(name), name)   # decoy file names stay readable
+        self.assertEqual(mask("t=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc"),
+                         "t=<token>.<token>.abc")  # JWT-style parts are masked
+        self.assertEqual(query_shape("n=users_export_2026-11-08")[0]["value"], "text")
 
     def test_accept_rule(self):
         from defender.rabbit_hole.planner import accept
