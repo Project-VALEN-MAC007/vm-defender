@@ -135,6 +135,29 @@ class KnobWebTests(unittest.TestCase):
         off = KnobWebTests.engine(self, {"style": "urgent"}, knobs=["style"])
         self.assertEqual(get(off, "/.git/config").event["knobs_by"], {"style": "jev", "richness": "off", "naming": "off"})
 
+    def test_plan_arriving_after_the_grace_requests_does_not_change_the_decoy(self):
+        # Codex NO-GO #9: a knob shown with its default for two requests must lock as fallback.
+        engine = self.engine(None)
+        first = get(engine, "/.git/config")
+        get(engine, "/robots.txt")
+        (self.root / "plan.json").write_text(json.dumps({"version": 1, "ips": {ATTACKER: {"knobs": {
+            "style": {"value": "urgent"}, "naming": {"value": "final"}, "richness": {"value": "bulk"}}}}}),
+            encoding="utf-8")
+        third = get(engine, "/.git/config")
+        self.assertEqual(third.event["knobs_by"], {"style": "fallback", "richness": "fallback", "naming": "fallback"})
+        self.assertEqual(third.body, first.body)
+
+    def test_decision_log_rows_carry_the_session_knobs(self):
+        from defender.rabbit_hole import analytics
+        engine = self.engine({"style": "urgent"}, {"git-config.notes": {"items": ["deploy-notes"], "confidence": 0.9}})
+        events = [get(engine, p).event for p in ("/.git/config", "/robots.txt", "/deploy/NOTES.txt")]
+        rows = analytics.summarize(analytics.windows(events, 600))["jev_decisions"]
+        self.assertEqual(rows[0]["knobs"]["style"], "urgent")
+        self.assertEqual(rows[0]["knobs_by"]["style"], "jev")
+        script = (Path(__file__).resolve().parent.parent / "defender/dashboard/static/rabbit-overview.js").read_text()
+        self.assertIn("<th>หน้าตา (ระดับ 2)</th>", script)
+        self.assertIn("knobCell(r)", script)
+
     def test_unknown_or_disabled_knob_values_are_ignored(self):
         engine = self.engine({"style": "<script>alert(1)</script>", "naming": "final"}, knobs=["style"])
         body = get(engine, "/.git/config").body.decode()

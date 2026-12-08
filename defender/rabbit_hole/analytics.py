@@ -257,7 +257,8 @@ def _strategy_view(items: list, block) -> dict:
                 decisions.append({"time": step["time"], "source_ip": item["source_ip"], "window": item["id"],
                                   "family": item["family"], "path": step.get("path"), "category": step.get("category"),
                                   "clue_from": step.get("clue_from"), "depth": step.get("depth"),
-                                  "by": step["clue_by"], "confidence": step.get("clue_confidence")})
+                                  "by": step["clue_by"], "confidence": step.get("clue_confidence"),
+                                  "knobs": item.get("knobs") or {}, "knobs_by": item.get("knobs_by") or {}})
     decisions.sort(key=lambda d: d["time"], reverse=True)
     return {"by_strategy": by_strategy, "depth_examples": depth_examples,
             "jev_decisions": decisions[:200], "clue_timeline": _timeline(items)}

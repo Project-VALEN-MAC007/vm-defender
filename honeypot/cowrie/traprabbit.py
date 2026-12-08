@@ -111,12 +111,16 @@ class Engine:
         if ctx.get("style_by") is not None:
             return ctx["style"]
         styles = bundle.get("styles") or {}
+        if not styles:  # style knob switched off in the Rabbit Hole config
+            ctx["style"], ctx["style_by"] = "plain", "off"
+            return "plain"
+        if len(ctx["accessed"]) >= KNOB_GRACE_ACCESSES:  # already seen with the default: keep it
+            ctx["style"], ctx["style_by"] = "plain", "fallback"
+            return "plain"
         planned = self.style_for(ctx["ip"])
         if planned is not None and planned in styles:  # Jev's pick, "plain" included: lock now
             ctx["style"], ctx["style_by"] = planned, "jev"
             return planned
-        if len(ctx["accessed"]) >= KNOB_GRACE_ACCESSES:
-            ctx["style"], ctx["style_by"] = "plain", "fallback"
         return "plain"
 
     @staticmethod

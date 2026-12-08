@@ -41,7 +41,7 @@
       </section>
       <section class="jv-panel">
         <div class="jv-bar-tools"><h5>Log การตัดสินใจ <small id="jv-log-count"></small></h5><input id="jv-log-q" type="search" placeholder="ค้นหา IP หรือ path" aria-label="ค้นหา log"></div>
-        <div class="table-wrap"><table class="jv-feed"><thead><tr><th>เวลา</th><th>IP</th><th>เบาะแส</th><th>ชั้น</th><th>โดย</th></tr></thead><tbody id="jv-log"></tbody></table></div>
+        <div class="table-wrap"><table class="jv-feed"><thead><tr><th>เวลา</th><th>IP</th><th>เบาะแส</th><th>ชั้น</th><th>โดย</th><th>หน้าตา (ระดับ 2)</th></tr></thead><tbody id="jv-log"></tbody></table></div>
         <div class="jv-pager" id="jv-log-pager"></div>
       </section>`;
     $('jv-q').addEventListener('input',e=>{jv.q=e.target.value.trim();jv.page=0;rows(rh.data)});
@@ -146,12 +146,20 @@
       <h6>Jev เลือกหน้าตาเหยื่อ (ระดับ 2)</h6>${knobs(a.knobs)}`;
   }
 
+  const KNOB_BY={jev:'Jev',fallback:'สำรอง',off:'ปิด'};
+  function knobCell(r){
+    const k=r.knobs||{},by=r.knobs_by||{};
+    const names=Object.keys(KNOB_NAME).filter(n=>k[n]);
+    if(!names.length)return '<small>-</small>';
+    return names.map(n=>`<small class="jv-knob ${escapeHtml(by[n]||'')}" title="${escapeHtml(KNOB_NAME[n])}: ${escapeHtml(k[n])} (${escapeHtml(KNOB_BY[by[n]]||by[n]||'-')})">${escapeHtml(KNOB_VALUE[k[n]]||k[n])}${by[n]==='jev'?' · Jev':''}</small>`).join(' ');
+  }
+
   function log(d){
     let list=(d.summary.jev_decisions||[]);
     if(jv.logQ)list=list.filter(r=>(r.source_ip||'').includes(jv.logQ)||(r.path||'').toLowerCase().includes(jv.logQ));
     const pages=Math.max(1,Math.ceil(list.length/LOGPAGE));jv.logPage=Math.min(jv.logPage,pages-1);
     $('jv-log-count').textContent=`${num(list.length)} รายการ`;
-    $('jv-log').innerHTML=list.slice(jv.logPage*LOGPAGE,(jv.logPage+1)*LOGPAGE).map(r=>`<tr><td class="mono">${escapeHtml(when(r.time))}</td><td><code>${escapeHtml(r.source_ip||'-')}</code></td><td><code class="jv-path">${escapeHtml(r.path||'-')}</code>${r.clue_from?`<small>จาก ${escapeHtml(r.clue_from)}</small>`:''}</td><td>${r.depth??'-'}</td><td>${r.by==='jev'?`<span class="jv-key jev">Jev ${pc(r.confidence)}</span>`:'<span class="jv-key fallback">สำรอง</span>'}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">ไม่มีรายการ</td></tr>';
+    $('jv-log').innerHTML=list.slice(jv.logPage*LOGPAGE,(jv.logPage+1)*LOGPAGE).map(r=>`<tr><td class="mono">${escapeHtml(when(r.time))}</td><td><code>${escapeHtml(r.source_ip||'-')}</code></td><td><code class="jv-path">${escapeHtml(r.path||'-')}</code>${r.clue_from?`<small>จาก ${escapeHtml(r.clue_from)}</small>`:''}</td><td>${r.depth??'-'}</td><td>${r.by==='jev'?`<span class="jv-key jev">Jev ${pc(r.confidence)}</span>`:'<span class="jv-key fallback">สำรอง</span>'}</td><td>${knobCell(r)}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">ไม่มีรายการ</td></tr>';
     $('jv-log-pager').innerHTML=pager('logPage',jv.logPage,pages);
   }
 

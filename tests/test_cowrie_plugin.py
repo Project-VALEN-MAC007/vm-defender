@@ -152,6 +152,23 @@ class ShellPoolTests(unittest.TestCase):
                 "knobs": {"style": {"value": "casual"}}}}}), encoding="utf-8")
             self.assertEqual(protocol.fs.file_contents(cnf).decode(), content)
 
+    def test_style_knob_off_and_late_plans(self):
+        # Codex NO-GO #9: style switched off is "off"; a plan arriving after two files is ignored.
+        cnf, notes = self.items["sh-mysql-cnf"]["path"], self.items["sh-notes"]["path"]
+        protocol = self.session()
+        protocol.fs.file_contents(notes)
+        protocol.fs.file_contents(self.items["sh-history"]["path"])
+        self.plan_path.write_text(json.dumps({"ips": {ATTACKER: {"knobs": {"style": {"value": "urgent"}}}}}),
+                                  encoding="utf-8")
+        content = protocol.fs.file_contents(cnf).decode()
+        self.assertIn("# dumps synced to ", content)
+        self.assertEqual(self.events()[-1]["knobs_by"], {"style": "fallback"})
+        off = dict(self.bundle, styles={})
+        self.bundle_path.write_text(json.dumps(off), encoding="utf-8")
+        other = self.session(ip="198.51.100.9")
+        other.fs.file_contents(cnf)
+        self.assertEqual(self.events()[-1]["knobs_by"], {"style": "off"})
+
     def test_untouched_paths_and_listings_keep_cowrie_behaviour(self):
         protocol = self.session()
         self.assertEqual(protocol.fs.file_contents("/etc/passwd"), b"STATIC")
