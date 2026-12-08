@@ -110,16 +110,18 @@ class JevProfilerTests(unittest.TestCase):
         trail = [{"time": "2026-10-01T10:00:05+00:00", "command": "mysql -uadmin -pS3cret -h db shop"},
                  {"time": "2026-10-01T10:00:06+00:00", "command": "echo hunter2 > notes.txt"},
                  {"time": "2026-10-01T10:00:07+00:00", "command": "sshpass -p Tr0ub4dor ssh ops@host"},
-                 {"time": "2026-10-01T10:00:08+00:00", "command": "Winter2026!"}]
+                 {"time": "2026-10-01T10:00:08+00:00", "command": "Winter2026!"},
+                 {"time": "2026-10-01T10:00:09+00:00", "command": "curl --Hunter3-key --quiet --data=Pa55 x"}]
         item = {"start": "2026-10-01T10:00:00+00:00", "end": "2026-10-01T10:05:00+00:00",
                 "family": "shell", "protocol": "ssh", "session_id": "x", "trail": trail}
         state = jev.build_state(item, [])
-        for typed in ("S3cret", "admin", "hunter2", "Tr0ub4dor", "notes.txt", "shop", "Winter2026"):
+        for typed in ("S3cret", "admin", "hunter2", "Tr0ub4dor", "notes.txt", "shop", "Winter2026", "Hunter3", "Pa55"):
             self.assertNotIn(typed, state)
         targets = [s["target"] for s in json.loads(state)["steps"]]
         self.assertEqual(targets[0], "mysql -u<value> -p<value> -h <arg> <arg>")
         self.assertEqual(targets[1], "echo <arg> > <arg>")
         self.assertEqual(targets[3], "<cmd>")
+        self.assertEqual(targets[4], "curl --<flag> --quiet --data=<value> <arg>")
 
     def test_state_is_bounded(self):
         many = [web_event(i % 60, "/x" * 300, status=404) for i in range(500)]

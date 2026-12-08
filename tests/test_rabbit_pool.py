@@ -306,6 +306,15 @@ class PlannerTests(unittest.TestCase):
         names = [e["name"] for e in query_shape(
             "198.51.100.7=1&abcdefghijklmnopqrstuvwxyz0123=1&Passw0rdX9=1&page=2&user[name]=a")]
         self.assertEqual(names, ["<ip>", "<token>", "<odd>", "page", "user[name]"])
+        # IPv6 in every written form (documentation ranges only).
+        for typed in ("2001:db8::1", "::1", "fe80::1%eth0", "[2001:db8::5]:8080", "::ffff:192.0.2.1",
+                      "1::", "2001:db8:0:0:0:0:0:1", "see ::1.", "2001:db8::9:", "x2001:db8::7"):
+            masked = mask(f"/a/{typed}/b")
+            self.assertIn("<ip>", masked, typed)
+            self.assertNotIn("db8", masked, typed)
+            self.assertNotIn("::", masked, typed)
+        self.assertEqual(mask("/logs/10:00:05/x"), "/logs/10:00:05/x")
+        self.assertEqual(query_shape("a=2001:db8::1")[0]["value"], "ip")
         self.assertEqual(len(query_shape("&".join(f"p{i}=1" for i in range(30)))), 8)
         self.assertEqual(mask("GET /x?u=bob@example.test from 192.0.2.7"), "GET /x?u=<email> from <ip>")
         self.assertEqual(mask("/robots.txt"), "/robots.txt")

@@ -8,12 +8,15 @@ tokens masked. Used by the clue planner and the attacker profile.
 """
 from __future__ import annotations
 
+import ipaddress
 import re
 from urllib.parse import parse_qsl, unquote_plus
 
 MAX_QUERY_PARAMS = 8
 IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])")
-IPV6 = re.compile(r"(?<![\w:])(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{0,4}(?![\w:])")
+# IPv6 candidates in any written form (full, compressed ::, IPv4 tail, %zone),
+# checked with ipaddress so only real addresses are masked.
+IPV6 = re.compile(r"(?<![0-9A-Fa-f:])\[?(?=[0-9A-Fa-f:.]*:[0-9A-Fa-f.]*:)[0-9A-Fa-f:.]{2,45}(?:%[\w.-]+)?\]?")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 TOKEN = re.compile(r"[A-Za-z0-9_\-+]{20,}={0,2}")
 # File names such as pharmacy_dispense_2026-12-06: plain words and numbers between _ or -
@@ -29,11 +32,30 @@ SIGNALS = {
 }
 
 
+def _is_ipv6(candidate: str) -> bool:
+    address = candidate.strip("[]").split("%", 1)[0]
+    try:
+        ipaddress.IPv6Address(address)
+    except ValueError:
+        return False
+    return True
+
+
+def _mask_ipv6(match) -> str:
+    """Mask the longest real IPv6 address at the start of a candidate, so
+    trailing punctuation (``::1.``, ``2001:db8::1:``) cannot hide one."""
+    candidate = match.group(0)
+    for end in range(len(candidate), 1, -1):
+        if _is_ipv6(candidate[:end]):
+            return "<ip>" + candidate[end:]
+    return candidate
+
+
 def mask(text) -> str:
     """Free text (path, user agent) with addresses, emails and long tokens masked."""
     text = EMAIL.sub("<email>", str(text or ""))
+    text = IPV6.sub(_mask_ipv6, text)
     text = IPV4.sub("<ip>", text)
-    text = IPV6.sub("<ip>", text)
     return TOKEN.sub(lambda m: m.group(0) if READABLE.match(m.group(0)) else "<token>", text)
 
 
@@ -42,7 +64,7 @@ def _value_kind(value: str) -> str:
         return "empty"
     if re.fullmatch(r"-?\d+", value):
         return "int"
-    if IPV4.fullmatch(value) or IPV6.fullmatch(value):
+    if IPV4.fullmatch(value) or _is_ipv6(value):
         return "ip"
     if EMAIL.fullmatch(value):
         return "email"
@@ -94,6 +116,12 @@ sshpass su sudo systemctl tail tar tee telnet top touch tr uname uniq unzip upti
 useradd usermod vi vim w wc wget whereis which who whoami xargs yum zip
 """.split())
 LONG_FLAG = re.compile(r"^(--[A-Za-z][A-Za-z0-9-]{0,31})(=.*)?$")
+# Long flag names Jev may see. Any other name could carry typed text, so it becomes --<flag>.
+KNOWN_LONG_FLAGS = frozenset("""
+--all --append --data --database --debug --delete --depth --dry-run --force --format --help
+--host --human-readable --insecure --interactive --list --long --no-check-certificate --output
+--password --port --quiet --recursive --silent --user --verbose --version
+""".split())
 SHORT_FLAGS = re.compile(r"^-[A-Za-z]{1,2}$")
 MAX_COMMAND_TOKENS = 24
 
@@ -135,10 +163,14 @@ def command_shape(command) -> str:
         expect_command = False
         long_flag = LONG_FLAG.match(token)
         if long_flag:
-            shape.append(long_flag.group(1) + ("=<value>" if long_flag.group(2) else ""))
+            name = long_flag.group(1) if long_flag.group(1) in KNOWN_LONG_FLAGS else "--<flag>"
+            shape.append(name + ("=<value>" if long_flag.group(2) else ""))
             continue
         if SHORT_FLAGS.match(token):
             shape.append(token)
+            continue
+        if token.startswith("--"):
+            shape.append("--<flag>")
             continue
         if re.match(r"^-[A-Za-z]", token):
             shape.append(token[:2] + "<value>")
