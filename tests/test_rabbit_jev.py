@@ -80,7 +80,9 @@ class JevProfilerTests(unittest.TestCase):
 
     def test_state_has_no_source_ip_and_includes_non_bait_requests(self):
         opener = FakeOpener()
-        profiler(opener).profile(window(), EVENTS)
+        jev_profiler = profiler(opener)
+        jev_profiler.known_paths = frozenset({"/backup/config.json"})  # TRAP's own decoy: shown as is
+        jev_profiler.profile(window(), EVENTS)
         state = json.loads(json.loads(opener.requests[0][0].data)["state"])
         self.assertNotIn("192.168.56.1", json.dumps(state))
         self.assertEqual([s["target"] for s in state["steps"]],
@@ -103,7 +105,9 @@ class JevProfilerTests(unittest.TestCase):
         self.assertEqual(targets[0], "wget <url>")
         self.assertEqual(targets[1], "mysql -u <arg> -p<value>")
         self.assertEqual(targets[2], "mail <email> < <arg>")
-        self.assertEqual(targets[3], "/backup/customers_2026-12-05.csv")
+        self.assertEqual(targets[3], "/backup/<name>.csv")  # not a known decoy here: reduced
+        known = jev.build_state(item, [], frozenset({"/backup/customers_2026-12-05.csv"}))
+        self.assertEqual(json.loads(known)["steps"][3]["target"], "/backup/customers_2026-12-05.csv")
 
     def test_profile_state_never_carries_short_typed_secrets(self):
         # Short typed values slip past pattern masking, so commands go as shape only.
@@ -122,6 +126,24 @@ class JevProfilerTests(unittest.TestCase):
         self.assertEqual(targets[1], "echo <arg> > <arg>")
         self.assertEqual(targets[3], "<cmd>")
         self.assertEqual(targets[4], "curl --<flag> --quiet --data=<value> <arg>")
+
+    def test_paths_user_agents_and_methods_are_labels_only(self):
+        # Codex NO-GO #11: short typed text in a path, User-Agent or method must not reach Jev.
+        typed = ("hunter2x", "Winter2026", "S3cretUA", "XYZZY")
+        events = [{"event": "rabbit_hole.web", "timestamp": "2026-10-01T10:00:0%d+00:00" % n, "session_id": "s",
+                   "source_ip": "192.0.2.7", "method": method, "path": path, "status": 404,
+                   "user_agent": "Mozilla/5.0 S3cretUA Firefox/121.0"}
+                  for n, (method, path) in enumerate((("GET", "/hunter2x"), ("XYZZY", "/wp-admin/Winter2026.php"),
+                                                      ("POST", "/../etc/passwd")))]
+        item = analytics.windows(events, 300)[0]
+        state = jev.build_state(item, events)
+        for value in typed:
+            self.assertNotIn(value, state)
+        parsed = json.loads(state)
+        self.assertEqual(parsed["user_agent_family"], "browser:firefox")
+        self.assertEqual([s["target"] for s in parsed["steps"]], ["/<seg>", "/wp-admin/<name>.php", "/../etc/<seg>"])
+        self.assertEqual([s["method"] for s in parsed["steps"]], ["GET", "<other>", "POST"])
+        self.assertEqual(parsed["steps"][2]["signals"], ["traversal"])
 
     def test_state_is_bounded(self):
         many = [web_event(i % 60, "/x" * 300, status=404) for i in range(500)]

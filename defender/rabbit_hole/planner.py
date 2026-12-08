@@ -33,7 +33,7 @@ from . import jev
 from . import knobs as knobs_mod
 from . import pool as pool_mod
 from .config import RabbitConfig
-from .redact import mask, query_shape
+from .redact import agent_family, method_name, path_shape, path_signals, query_shape
 
 MAX_QUESTIONS = 12
 MAX_STEPS = 40
@@ -218,6 +218,8 @@ class Planner:
         # Web clues are served by the web decoy, SSH/Telnet clues by the trap-rabbit Cowrie plugin.
         self.pools = {"web": config.pool(), "shell": config.pool(protocol="shell")}
         self.items = {**self.pools["web"].items, **self.pools["shell"].items}
+        # TRAP's own decoy paths: the only paths Jev may see as written (see redact.path_shape).
+        self.known_paths = frozenset(item.path for item in self.items.values())
         self.client = client or jev.JevClient(dict(config.ai), key_file=config.ai_key_path())
         self.tails = {"decision": [Tail(decisions)] if decisions else [],
                       "eve": [Tail(p) for p in eve], "web": [Tail(p) for p in web_logs]}
@@ -272,7 +274,7 @@ class Planner:
                 self.attackers[ip].alerts[key] += 1
                 http = row.get("http") or {}
                 if http.get("http_user_agent"):
-                    self.attackers[ip].user_agent = mask(http["http_user_agent"])[:200]
+                    self.attackers[ip].user_agent = agent_family(http["http_user_agent"])
         for tail in self.tails["web"]:
             for row in tail.read():
                 if row.get("event") not in {"rabbit_hole.web", "rabbit_hole.shell"}:
@@ -284,8 +286,11 @@ class Planner:
                 attacker.families.add("web" if row["event"] == "rabbit_hole.web" else "shell")
                 when = _stamp(row.get("timestamp"))
                 attacker.touch(when)
-                attacker.user_agent = mask(row.get("user_agent") or attacker.user_agent or "")[:200]
-                attacker.steps.append({"time": when, "method": row.get("method"), "path": mask(row.get("path"))[:200],
+                if row.get("user_agent"):
+                    attacker.user_agent = agent_family(row.get("user_agent"))
+                attacker.steps.append({"time": when, "method": method_name(row.get("method")),
+                                       "path": path_shape(row.get("path"), self.known_paths),
+                                       "path_signals": path_signals(row.get("path")),
                                        "query": query_shape(row.get("query")),
                                        "action": row.get("action"),
                                        "category": row.get("category"), "status": row.get("status"),
@@ -338,6 +343,8 @@ class Planner:
                     "status": s["status"], "followed_clue": s["followed_clue"]}
             if s.get("query"):
                 step["query"] = s["query"]
+            if s.get("path_signals"):
+                step["path_signals"] = s["path_signals"]
             if s.get("action"):
                 step["action"] = s["action"]
             steps.append(step)
@@ -345,7 +352,7 @@ class Planner:
                  "ids_alerts_before_redirect": alerts,
                  "decision_engine": {**(attacker.decision or {}),
                                      "signature_ids": dict(attacker.decision_sids.most_common(5))},
-                 "user_agent": attacker.user_agent,
+                 "user_agent_family": attacker.user_agent or "none",
                  "channels": sorted(attacker.families),
                  "decoy_categories_opened": sorted({self.items[i].category for i in attacker.accessed
                                                     if i in self.items}),

@@ -286,8 +286,9 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(shape["tok"]["value"], "token")
         self.assertEqual(shape["id"]["signals"], ["sql"])
         self.assertEqual(shape["next"]["signals"], ["traversal"])
-        self.assertEqual(step["path"], "/backup/<ip>/<email>/<token>")
-        self.assertIn("<ip>", json.loads(text)["user_agent"])
+        # Codex NO-GO #11: paths and user agents are labels only, not masked free text.
+        self.assertEqual(step["path"], "/backup/<seg>/<seg>/<seg>")
+        self.assertEqual(json.loads(text)["user_agent_family"], "client:curl")
         # The same run asks Jev with this state only.
         planner.run_once()
         sent = " ".join(state for state, _ in planner.client.calls)
@@ -295,7 +296,8 @@ class PlannerTests(unittest.TestCase):
             self.assertNotIn(value, sent, value)
 
     def test_query_shape_and_mask(self):
-        from defender.rabbit_hole.planner import mask, query_shape
+        from defender.rabbit_hole.planner import query_shape
+        from defender.rabbit_hole.redact import mask
         self.assertEqual(query_shape(""), [])
         self.assertEqual(query_shape("a=&b=12"), [{"name": "a", "value": "empty", "length": 0},
                                                  {"name": "b", "value": "int", "length": 2}])

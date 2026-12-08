@@ -106,11 +106,15 @@ class RabbitHoleService:
     def profiler(self) -> jev.Profiler:
         config = self.config()
         settings = config.ai
+        # Decoy paths Jev may see as written; every other path is reduced (redact.path_shape).
+        # Read before taking self.lock: config() takes it too and the lock is not reentrant.
+        known = frozenset(self._item_paths().values())
         with self.lock:
             if self._profiler is None or settings != self._profiler_settings:
                 client = jev.JevClient(dict(settings), key_file=config.ai_key_path())
                 self._profiler = jev.Profiler(dict(settings), client)
                 self._profiler_settings = dict(settings)
+            self._profiler.known_paths = known
             return self._profiler
 
     def ai_status(self) -> dict:

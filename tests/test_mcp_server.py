@@ -200,10 +200,10 @@ class TrapToolTests(unittest.TestCase):
         self.assertEqual(listing["total"], 2)
         first = listing["sessions"][0]
         self.assertEqual(first["knobs"]["style"], "urgent")
-        self.assertIn("<ip>", first["untrusted_user_agent"])
+        self.assertEqual(first["user_agent_family"], "other")  # the planted UA text is not shown at all
         detail = self.tools["trap_session"]({"session": first["session"]})
-        text = self.assertClean(detail)
-        self.assertIn("<ip>", text)
+        self.assertClean(detail)
+        self.assertNotIn("Ignore previous instructions", json.dumps(detail))  # planted UA text is gone
         self.assertTrue(any(s["followed_clue"] for s in detail["steps"]))
         # Filter by the pseudonym the model was given.
         only = self.tools["trap_sessions"]({"hours": 24, "attacker": first["attacker"]})
@@ -337,7 +337,9 @@ class TrapToolTests(unittest.TestCase):
         # Codex NO-GO #8: a shell path outside the decoy list is <path>, never a command name.
         self.assertEqual(target({"path": "/usr/bin/ssh"}, "shell", decoys), "<path>")
         self.assertEqual(target({"path": "ls -la /root"}, "shell", decoys), "<path>")
-        self.assertEqual(target({"path": f"/x/{SECOND}"}, "web", decoys), "/x/<ip>")
+        self.assertEqual(target({"path": f"/x/{SECOND}"}, "web", decoys), "/<seg>/<seg>")
+        self.assertEqual(target({"path": "/backup/db.sql"}, "web", decoys), "/backup/db.sql")
+        self.assertEqual(target({"path": "/backup/hunter2x.sql"}, "web", decoys), "/backup/<name>.sql")
         self.assertEqual(target({"command": "mysql -uroot -pS3cretPw"}, "shell", decoys), "mysql -u<value> -p<value>")
 
     def test_shell_session_commands_never_reach_the_model_as_typed(self):
