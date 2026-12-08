@@ -61,10 +61,89 @@ def query_shape(query) -> list:
     shape = []
     for name, value in parse_qsl(str(query or ""), keep_blank_values=True)[:MAX_QUERY_PARAMS]:
         value = unquote_plus(value)[:4096]
-        entry = {"name": name if PARAM_NAME.match(name) else "<odd>", "value": _value_kind(value),
-                 "length": len(value)}
+        entry = {"name": param_name(name), "value": _value_kind(value), "length": len(value)}
         found = sorted(k for k, rx in SIGNALS.items() if k != "url" and rx.search(value))
         if found:
             entry["signals"] = found
         shape.append(entry)
     return shape
+
+
+def param_name(name) -> str:
+    """A query parameter name as Jev may see it. Names that carry an address,
+    a token or anything other than a short plain word become a placeholder."""
+    name = unquote_plus(str(name or ""))
+    masked = mask(name)
+    if masked != name:
+        return masked[:32] if masked.startswith("<") and masked.endswith(">") else "<odd>"
+    if not PARAM_NAME.match(name) or not READABLE.match(re.sub(r"[\[\].]+", "_", name).strip("_")):
+        return "<odd>"
+    return name
+
+
+SHELL_OPERATORS = {"|", "||", "&&", ";", "&", ">", ">>", "<", "2>", "2>&1", "<<"}
+# Command words Jev may see. Anything else in command position (a password
+# typed at the prompt by mistake, say) becomes <cmd>.
+KNOWN_COMMANDS = frozenset("""
+apt apt-get awk base64 bash busybox cat cd chattr chmod chown cp crontab curl cut
+dd df dmesg du echo env exit export find free ftp gcc git grep gzip head history
+hostname id ifconfig ip kill last less ln ls lscpu lsof mail make md5sum mkdir more
+mount mv mysql mysqldump nano nc netstat nproc passwd perl php ping printf ps psql
+pwd python python2 python3 rm rmdir scp sed service sh sha256sum sleep sort ssh
+sshpass su sudo systemctl tail tar tee telnet top touch tr uname uniq unzip uptime
+useradd usermod vi vim w wc wget whereis which who whoami xargs yum zip
+""".split())
+LONG_FLAG = re.compile(r"^(--[A-Za-z][A-Za-z0-9-]{0,31})(=.*)?$")
+SHORT_FLAGS = re.compile(r"^-[A-Za-z]{1,2}$")
+MAX_COMMAND_TOKENS = 24
+
+
+def _arg_kind(token: str) -> str:
+    if "://" in token:
+        return "<url>"
+    if mask(token) != token:
+        return mask(token) if mask(token) in ("<ip>", "<email>", "<token>") else "<arg>"
+    if "/" in token or token.startswith("~"):
+        return "<path>"
+    if token.isdigit():
+        return "<int>"
+    return "<arg>"
+
+
+def command_shape(command) -> str:
+    """A shell command reduced to its shape: command words, flag names and
+    shell operators are kept; every argument the attacker typed becomes a
+    placeholder such as <path>, <ip> or <arg>. Values never pass through."""
+    tokens = re.findall(r"\|\||&&|2>&1|>>|<<|2>|[|;&<>]|[^\s|;&<>]+", str(command or ""))
+    shape, expect_command = [], True
+    for token in tokens[:MAX_COMMAND_TOKENS]:
+        if token in SHELL_OPERATORS:
+            shape.append(token)
+            expect_command = token not in (">", ">>", "<", "2>", "<<")
+            continue
+        if expect_command:
+            expect_command = False
+            if token in KNOWN_COMMANDS:
+                shape.append(token)
+                continue
+            if "/" in token:
+                base = token.rsplit("/", 1)[-1]
+                shape.append(base if base in KNOWN_COMMANDS else "<path>")
+                continue
+            shape.append("<cmd>")
+            continue
+        expect_command = False
+        long_flag = LONG_FLAG.match(token)
+        if long_flag:
+            shape.append(long_flag.group(1) + ("=<value>" if long_flag.group(2) else ""))
+            continue
+        if SHORT_FLAGS.match(token):
+            shape.append(token)
+            continue
+        if re.match(r"^-[A-Za-z]", token):
+            shape.append(token[:2] + "<value>")
+            continue
+        shape.append(_arg_kind(token))
+    if len(tokens) > MAX_COMMAND_TOKENS:
+        shape.append("...")
+    return " ".join(shape)

@@ -30,7 +30,7 @@ import urllib.error
 import urllib.request
 from typing import Callable
 
-from .redact import mask
+from .redact import command_shape, mask
 
 DEFAULT_URL = "https://api.typesafe.ai/v1/systemone"
 MAX_STEPS = 60
@@ -222,7 +222,7 @@ def build_state(window: dict, events: list | None = None) -> str:
         steps.append({
             "t": round((when - start).total_seconds(), 1) if when and start else None,
             "method": item.get("method"),
-            "target": _clip(mask(item.get("path") or item.get("command") or "")),
+            "target": _clip(mask(item.get("path")) if item.get("path") else command_shape(item.get("command"))),
             "action": item.get("action"), "status": item.get("status"),
             "decoy_depth": item.get("depth"), "followed_clue": bool(item.get("followed_clue")),
         })

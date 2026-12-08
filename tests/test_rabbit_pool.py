@@ -302,6 +302,10 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(query_shape("x=%3Cscript%3Ealert(1)%3C/script%3E")[0]["signals"], ["xss"])
         self.assertEqual(query_shape("cmd=ls%3Bcat%20/etc/passwd")[0]["signals"], ["command", "traversal"])
         self.assertEqual(query_shape("%3Cweird%3E=1")[0]["name"], "<odd>")
+        # Names are attacker-typed too (dummy values only).
+        names = [e["name"] for e in query_shape(
+            "198.51.100.7=1&abcdefghijklmnopqrstuvwxyz0123=1&Passw0rdX9=1&page=2&user[name]=a")]
+        self.assertEqual(names, ["<ip>", "<token>", "<odd>", "page", "user[name]"])
         self.assertEqual(len(query_shape("&".join(f"p{i}=1" for i in range(30)))), 8)
         self.assertEqual(mask("GET /x?u=bob@example.test from 192.0.2.7"), "GET /x?u=<email> from <ip>")
         self.assertEqual(mask("/robots.txt"), "/robots.txt")
