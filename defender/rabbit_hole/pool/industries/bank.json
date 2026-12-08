@@ -12,7 +12,7 @@
    "entry": true,
    "lure": 3,
    "path": "/actuator/env",
-   "description": "Exposed Spring Boot actuator env with the core banking datasource password and JWT secret",
+   "description": "Exposed Spring Boot /actuator/env. Has: core banking datasource password, JWT secret. Next: the API description. Best for: credential hunters, API probers.",
    "body_lines": [
     "{\"activeProfiles\": [\"prod\"], \"propertySources\": [",
     " {\"name\": \"server.ports\", \"properties\": {\"local.server.port\": {\"value\": 8080}}},",
@@ -43,7 +43,7 @@
    "entry": true,
    "lure": 2,
    "path": "/v3/api-docs",
-   "description": "OpenAPI document for the account and transaction APIs",
+   "description": "OpenAPI document of the banking API. Has: account and transaction endpoints, auth scheme. Next: account and transaction APIs. Best for: API probers.",
    "body_lines": [
     "{\"openapi\": \"3.0.1\", \"info\": {\"title\": \"{{org.short_name}} Account Service\", \"version\": \"2.7.3\"},",
     " \"servers\": [{\"url\": \"https://api.{{org.domain}}\"}],",
@@ -85,10 +85,22 @@
    "requires_header": {
     "Authorization": "Bearer {{secret:jwt:cbs}}"
    },
-   "description": "Account list with holder name, citizen ID, balance and status (needs the bearer token)",
+   "description": "Accounts API, needs the bearer token. Has: holder names, citizen IDs, balances, status, link to an export. Next: an export file or folder. Best for: API probers, data thieves.",
    "body_lines": [
-    "{\"page\": 1, \"size\": 8, \"totalElements\": {{secret:int:180000:260000:accn}}, \"content\": {{json:accounts:8}}}"
-   ]
+    "{\"page\": 1, \"size\": 8, \"totalElements\": {{secret:int:180000:260000:accn}}, \"content\": {{json:accounts:8}}, \"_links\": {\"export\": \"{{clue:export}}\"}}"
+   ],
+   "slots": {
+    "export": {
+     "categories": [
+      "data",
+      "backup"
+     ],
+     "kinds": [
+      "file",
+      "listing"
+     ]
+    }
+   }
   },
   {
    "id": "bank-txn-api",
@@ -99,10 +111,22 @@
    "requires_header": {
     "Authorization": "Bearer {{secret:jwt:cbs}}"
    },
-   "description": "Statement lines with amounts, channels and counterparties (needs the bearer token)",
+   "description": "Transactions API, needs the bearer token. Has: statement lines, amounts, channels, counterparties, export link. Next: an export file or folder. Best for: API probers, data thieves.",
    "body_lines": [
-    "{\"from\": \"{{date:-45}}\", \"to\": \"{{date}}\", \"items\": {{json:transactions:15}}}"
-   ]
+    "{\"from\": \"{{date:-45}}\", \"to\": \"{{date}}\", \"items\": {{json:transactions:15}}, \"_links\": {\"statement_export\": \"{{clue:export}}\"}}"
+   ],
+   "slots": {
+    "export": {
+     "categories": [
+      "data",
+      "backup"
+     ],
+     "kinds": [
+      "file",
+      "listing"
+     ]
+    }
+   }
   },
   {
    "id": "bank-token-note",
@@ -111,7 +135,7 @@
    "entry": true,
    "lure": 3,
    "path": "/static/js/env-config.js.map",
-   "description": "Leaked front-end source map containing a long-lived service JWT",
+   "description": "Leaked front-end source map. Has: long-lived service JWT, back office hint. Next: back office sign-in. Best for: credential hunters, admin-panel seekers.",
    "body_lines": [
     "{\"version\":3,\"file\":\"env-config.js\",\"sources\":[\"webpack:///./src/env.ts\"],",
     "\"sourcesContent\":[\"// TODO remove before go-live ({{person:9:username}})\\nexport const API_BASE = 'https://api.{{org.domain}}';\\nexport const SERVICE_TOKEN = '{{secret:jwt:cbs}}';\\nexport const BACKOFFICE = '{{clue:admin}}';\\n\"],",
@@ -137,7 +161,7 @@
    "category": "admin",
    "lure": 2,
    "path": "/backoffice/",
-   "description": "Branch back office sign-in page, any login is accepted",
+   "description": "Branch back office sign-in page, accepts any login. Has: login form. Next: back office home. Best for: admin-panel seekers.",
    "body_lines": [
     "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>Back Office - {{org.name}}</title></head>",
     "<body style=\"font-family:Tahoma,sans-serif;background:#eef2f5\"><div style=\"max-width:380px;margin:70px auto;background:#fff;padding:28px;border:1px solid #ccd\">",
@@ -169,7 +193,7 @@
    "lure": 2,
    "path": "/backoffice/home",
    "content_type": "text/html; charset=utf-8",
-   "description": "Back office home with the reconciliation report folder",
+   "description": "Back office home page. Has: link to reconciliation reports. Next: reconciliation export folder. Best for: admin-panel seekers, data thieves.",
    "body_lines": [
     "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>Back Office</title></head>",
     "<body style=\"font-family:Tahoma,sans-serif\">",
@@ -199,7 +223,7 @@
    "lure": 2,
    "path": "/backoffice/recon/",
    "title": "Index of /backoffice/recon/",
-   "description": "Folder of daily reconciliation and KYC review exports",
+   "description": "Folder of daily reconciliation and KYC exports. Has: export file listing. Next: customer transaction and KYC files. Best for: data thieves.",
    "filler": [
     "ATM_EJ_{{date:-1}}.zip",
     "ITMX_settlement_{{date:-2}}.txt"
@@ -221,7 +245,7 @@
    "lure": 3,
    "path": "/backoffice/recon/recon_{{date:-1}}.csv",
    "content_type": "text/csv; charset=utf-8",
-   "description": "Daily reconciliation export of customer transactions",
+   "description": "Daily reconciliation export. Has: customer transactions and amounts. End of trail. Best for: data thieves.",
    "body": "{{csv:transactions:70}}\n"
   },
   {
@@ -231,7 +255,7 @@
    "lure": 3,
    "path": "/backoffice/recon/kyc_review_{{date:-7}}.csv",
    "content_type": "text/csv; charset=utf-8",
-   "description": "KYC review list with holder names, citizen IDs, balances and frozen accounts",
+   "description": "KYC review list. Has: holder names, citizen IDs, balances, frozen accounts. End of trail. Best for: data thieves.",
    "body": "{{csv:accounts:45}}\n"
   },
   {
@@ -240,7 +264,7 @@
    "category": "credential",
    "lure": 3,
    "path": "/opt/batch/eod/conf/eod.properties",
-   "description": "End-of-day batch config with Oracle and clearing SFTP passwords",
+   "description": "End-of-day batch config. Has: Oracle and clearing SFTP passwords, output folder. Next: batch output folder. Best for: credential hunters.",
    "body_lines": [
     "# EOD batch - {{org.name}}",
     "db.url=jdbc:oracle:thin:@{{ip:coredb}}:1521/CBSPRD",
@@ -273,7 +297,7 @@
    "entry": true,
    "lure": 2,
    "path": "/u01/app/oracle/product/19c/network/admin/tnsnames.ora",
-   "description": "Oracle tnsnames with the core banking database and a pointer to the batch config",
+   "description": "Oracle tnsnames.ora. Has: core banking database host and service name. Next: the batch config with passwords. Best for: recon, credential hunters.",
    "body_lines": [
     "CBSPRD =",
     "  (DESCRIPTION =",
@@ -300,7 +324,7 @@
    "category": "backup",
    "lure": 2,
    "path": "/data/eod/out",
-   "description": "End-of-day batch output folder",
+   "description": "End-of-day batch output folder. Has: daily statement files. Best for: data thieves.",
    "protocol": "shell"
   },
   {
@@ -309,7 +333,7 @@
    "category": "data",
    "lure": 3,
    "path": "/data/eod/out/STMT_{{date:-1}}.csv",
-   "description": "Daily statement file with account numbers and transactions",
+   "description": "Daily statement file. Has: account numbers, transactions, amounts. End of trail. Best for: data thieves.",
    "body": "{{csv:transactions:60}}\n",
    "protocol": "shell"
   }

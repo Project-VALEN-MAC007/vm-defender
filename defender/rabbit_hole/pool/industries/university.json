@@ -12,7 +12,7 @@
    "entry": true,
    "lure": 2,
    "path": "/reg/",
-   "description": "Student registration system staff sign-in page, any login is accepted",
+   "description": "Registration system staff sign-in, accepts any login. Has: login form. Next: registrar staff page. Best for: admin-panel seekers.",
    "body_lines": [
     "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>ระบบทะเบียน - {{org.name}}</title></head>",
     "<body style=\"font-family:Tahoma,sans-serif;background:#eef2f5\"><div style=\"max-width:380px;margin:70px auto;background:#fff;padding:28px;border:1px solid #ccd\">",
@@ -44,7 +44,7 @@
    "lure": 2,
    "path": "/reg/staff/home.php",
    "content_type": "text/html; charset=utf-8",
-   "description": "Registrar staff page with a link to student and staff exports",
+   "description": "Registrar staff page. Has: link to student and staff exports. Next: registrar export folder. Best for: admin-panel seekers, data thieves.",
    "body_lines": [
     "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>Registrar</title></head>",
     "<body style=\"font-family:Tahoma,sans-serif\">",
@@ -74,7 +74,7 @@
    "lure": 2,
    "path": "/reg/staff/export/",
    "title": "Index of /reg/staff/export/",
-   "description": "Folder of registrar exports for faculties",
+   "description": "Registrar export folder. Has: student and staff files. Next: student or staff data file. Best for: data thieves.",
    "filler": [
     "grade_dist_2-2568.xlsx",
     "graduates_{{date:-120}}.pdf"
@@ -96,7 +96,7 @@
    "lure": 3,
    "path": "/reg/staff/export/students_active_{{date:-3}}.csv",
    "content_type": "text/csv; charset=utf-8",
-   "description": "Active student list with student ID, faculty, GPA, phone and tuition status",
+   "description": "Active student list. Has: student ID, faculty, GPA, phone, tuition status. End of trail. Best for: data thieves.",
    "body": "{{csv:students:90}}\n"
   },
   {
@@ -106,7 +106,7 @@
    "lure": 3,
    "path": "/reg/staff/export/staff_directory.csv",
    "content_type": "text/csv; charset=utf-8",
-   "description": "Staff directory with citizen ID, bank account and salary",
+   "description": "Staff directory. Has: citizen IDs, bank accounts, salaries. End of trail. Best for: data thieves.",
    "body": "{{csv:staff:45}}\n"
   },
   {
@@ -116,7 +116,7 @@
    "entry": true,
    "lure": 3,
    "path": "/lms/config.php.bak",
-   "description": "Moodle config backup with the database password and the directory API key",
+   "description": "Moodle config.php backup. Has: database password, directory API key. Next: directory API. Best for: credential hunters, API probers.",
    "body_lines": [
     "<?php  // Moodle configuration file",
     "unset($CFG);",
@@ -151,7 +151,7 @@
    "category": "api",
    "lure": 2,
    "path": "/api/directory/v1/",
-   "description": "University directory API index",
+   "description": "University directory API index. Has: people endpoint. Next: directory people API. Best for: API probers.",
    "body_lines": [
     "{\"service\": \"{{org.short_name}}-directory\", \"version\": \"1.2.0\", \"auth\": \"X-API-Key\",",
     " \"endpoints\": [\"{{clue:people}}\"]}"
@@ -180,7 +180,7 @@
    "requires_header": {
     "X-API-Key": "{{secret:token:api}}"
    },
-   "description": "Directory API listing staff accounts (needs the API key)",
+   "description": "Directory API of staff accounts, needs the API key. Has: names, emails, roles. End of trail. Best for: API probers, data thieves.",
    "body": "20"
   },
   {
@@ -190,7 +190,7 @@
    "entry": true,
    "lure": 3,
    "path": "/home/{{org.admin_user}}/ldap/people-{{date:-5}}.ldif",
-   "description": "LDAP export of staff accounts with SSHA password hashes",
+   "description": "LDAP export (LDIF). Has: staff accounts with SSHA password hashes. Next: Moodle backup folder. Best for: credential hunters.",
    "body_lines": [
     "dn: uid={{person:1:username}},ou=staff,dc={{org.short_name}},dc=ac,dc=th",
     "objectClass: inetOrgPerson",
@@ -230,7 +230,7 @@
    "entry": true,
    "lure": 1,
    "path": "/etc/cron.d/moodle",
-   "description": "Moodle cron with the grade export job and its output folder",
+   "description": "Moodle cron. Has: grade export job and its output folder. Next: Moodle data folder. Best for: recon, data thieves.",
    "body_lines": [
     "*/1 * * * * www-data /usr/bin/php /var/www/moodle/admin/cli/cron.php >/dev/null",
     "30 1 * * * www-data /usr/local/bin/export-grades.sh > {{clue:out}}/grades.log 2>&1"
@@ -256,7 +256,7 @@
    "category": "backup",
    "lure": 2,
    "path": "/var/moodledata/backup",
-   "description": "Moodle backup and grade export folder",
+   "description": "Moodle backup and grade export folder. Has: grade files. Best for: data thieves.",
    "protocol": "shell"
   },
   {
@@ -265,7 +265,7 @@
    "category": "data",
    "lure": 3,
    "path": "/var/moodledata/backup/grades_{{date:-2}}.csv",
-   "description": "Grade export with student IDs, names and GPA",
+   "description": "Grade export. Has: student IDs, names, GPA. End of trail. Best for: data thieves.",
    "body": "{{csv:students:70}}\n",
    "protocol": "shell"
   }

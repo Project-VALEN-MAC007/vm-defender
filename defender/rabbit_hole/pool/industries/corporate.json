@@ -12,7 +12,7 @@
    "entry": true,
    "lure": 2,
    "path": "/remote/login",
-   "description": "SSL VPN portal sign-in page, any login is accepted",
+   "description": "SSL VPN portal sign-in page, accepts any login. Has: login form. Next: VPN portal bookmarks. Best for: admin-panel seekers, credential testers.",
    "body_lines": [
     "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>SSL VPN - {{org.name}}</title></head>",
     "<body style=\"font-family:Tahoma,sans-serif;background:#eef2f5\"><div style=\"max-width:380px;margin:70px auto;background:#fff;padding:28px;border:1px solid #ccd\">",
@@ -44,7 +44,7 @@
    "lure": 2,
    "path": "/remote/portal",
    "content_type": "text/html; charset=utf-8",
-   "description": "VPN portal bookmarks with the HR file share link",
+   "description": "VPN portal bookmarks page. Has: link to the HR file share. Next: HR share folder. Best for: admin-panel seekers, data thieves.",
    "body_lines": [
     "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>SSL VPN Portal</title></head>",
     "<body style=\"font-family:sans-serif\">",
@@ -74,7 +74,7 @@
    "lure": 2,
    "path": "/share/HR/",
    "title": "Index of /share/HR/",
-   "description": "HR file share with payroll and new-joiner account sheets",
+   "description": "HR file share listing. Has: payroll and new-joiner sheets. Next: payroll, onboarding password sheet or customer list. Best for: data thieves, credential hunters.",
    "filler": [
     "leave_balance_{{date:-2}}.xlsx",
     "org_chart_2026.pdf",
@@ -98,7 +98,7 @@
    "lure": 3,
    "path": "/share/HR/payroll_{{date:-5}}.csv",
    "content_type": "text/csv; charset=utf-8",
-   "description": "Monthly payroll with citizen IDs, bank accounts and salaries",
+   "description": "Monthly payroll. Has: citizen IDs, bank accounts, salaries. End of trail. Best for: data thieves.",
    "body": "{{csv:staff:55}}\n"
   },
   {
@@ -107,7 +107,7 @@
    "category": "credential",
    "lure": 3,
    "path": "/share/HR/new_joiner_accounts.txt",
-   "description": "IT onboarding sheet with initial domain passwords for new staff",
+   "description": "IT onboarding sheet. Has: initial domain passwords of new staff. End of trail. Best for: credential hunters.",
    "body_lines": [
     "New joiner accounts - {{org.name}}  (ส่งให้ HR {{date:-6}})",
     "รหัสผ่านเริ่มต้น ให้พนักงานเปลี่ยนเองตอน login ครั้งแรก",
@@ -126,7 +126,7 @@
    "lure": 2,
    "path": "/share/HR/customer_contacts_{{date:-40}}.csv",
    "content_type": "text/csv; charset=utf-8",
-   "description": "Customer contact list left in the HR share by sales",
+   "description": "Customer contact list left in the HR share. Has: names, emails, phones, addresses, total spend. End of trail. Best for: data thieves.",
    "body": "{{csv:customers:50}}\n"
   },
   {
@@ -137,7 +137,7 @@
    "lure": 3,
    "path": "/deploy/unattend.xml",
    "content_type": "application/xml",
-   "description": "Windows unattended setup file with the local administrator password and domain join account",
+   "description": "Windows unattend.xml. Has: local administrator password, domain join account. Next: VPN sign-in. Best for: credential hunters.",
    "body_lines": [
     "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
     "<unattend xmlns=\"urn:schemas-microsoft-com:unattend\">",
@@ -170,7 +170,7 @@
    "lure": 1,
    "path": "/autodiscover/autodiscover.xml",
    "content_type": "application/xml",
-   "description": "Mail autodiscover error that leaks the internal mail and file server names",
+   "description": "Mail autodiscover error page. Has: internal mail and file server names. Next: VPN sign-in or a file share. Best for: recon.",
    "body_lines": [
     "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
     "<Autodiscover xmlns=\"http://schemas.microsoft.com/exchange/autodiscover/responseschema/2006\">",
@@ -195,7 +195,7 @@
    "entry": true,
    "lure": 3,
    "path": "/etc/sssd/sssd.conf",
-   "description": "sssd config with the Active Directory bind password",
+   "description": "sssd.conf. Has: Active Directory bind password. Next: Samba config. Best for: credential hunters.",
    "body_lines": [
     "[sssd]",
     "domains = {{org.short_name}}.local",
@@ -227,7 +227,7 @@
    "category": "config",
    "lure": 2,
    "path": "/etc/samba/smb.conf",
-   "description": "Samba config with the finance share path",
+   "description": "Samba config smb.conf. Has: finance share path. Next: finance share folder. Best for: recon, data thieves.",
    "body_lines": [
     "[global]",
     "   workgroup = {{org.short_name}}",
@@ -264,7 +264,7 @@
    "category": "backup",
    "lure": 2,
    "path": "/srv/samba/finance",
-   "description": "Finance department file share",
+   "description": "Finance department file share. Has: salary and vendor files. Best for: data thieves.",
    "protocol": "shell"
   },
   {
@@ -273,7 +273,7 @@
    "category": "data",
    "lure": 3,
    "path": "/srv/samba/finance/salary_{{date:-30}}.csv",
-   "description": "Salary sheet with bank accounts and citizen IDs",
+   "description": "Salary sheet. Has: bank accounts, citizen IDs, salaries. End of trail. Best for: data thieves.",
    "body": "{{csv:staff:50}}\n",
    "protocol": "shell"
   },
@@ -283,7 +283,7 @@
    "category": "data",
    "lure": 2,
    "path": "/srv/samba/finance/vendor_master.csv",
-   "description": "Vendor master with tax IDs and bank accounts",
+   "description": "Vendor master. Has: tax IDs, bank accounts. End of trail. Best for: data thieves.",
    "body": "{{csv:suppliers:30}}\n",
    "protocol": "shell"
   }

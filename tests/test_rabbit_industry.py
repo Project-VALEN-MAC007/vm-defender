@@ -213,5 +213,36 @@ class IndustryPackTests(unittest.TestCase):
         self.assertEqual(json.loads(bundle.body)["resourceType"], "Bundle")
 
 
+class ApiClueTests(unittest.TestCase):
+    """Data APIs carry a clue to a further export, and stay valid JSON both when the
+    clue is filled and when it is blank (depth limit reached)."""
+
+    def test_api_items_render_valid_json_with_and_without_their_clue(self):
+        seen = 0
+        for industry in pool_mod.industries():
+            f = faker(industry=industry)
+            pool = pool_mod.load_pool(faker=f, industry=industry)
+            self.assertEqual(pool.problems(DEFAULTS["limits"], {**PROFILE, "industry": industry}), [], industry)
+            for item in pool.items.values():
+                if item.kind != "api":
+                    continue
+                for slot in item.slots.values():
+                    candidates = pool.candidates(item, slot)
+                    self.assertGreaterEqual(len(candidates), slot.count, f"{industry}:{item.id}.{slot.name}")
+                full = {name: pool.candidates(item, slot)[:slot.count] for name, slot in item.slots.items()}
+                for choices in (full, {}):
+                    body = pool_mod.render_item(item, f, choices, f)
+                    json.loads(body)  # raises if the clue broke the JSON
+                    seen += 1
+        self.assertGreater(seen, 20)
+
+    def test_data_apis_are_no_longer_dead_ends(self):
+        expected = {"general": {"api-invoices"}, "bank": {"bank-accounts-api", "bank-txn-api"},
+                    "ecommerce": {"ec-orders-api"}, "hospital": {"hos-fhir-patient"}}
+        for industry, ids in expected.items():
+            pool = pool_mod.load_pool(industry=industry)
+            for item_id in ids:
+                self.assertIn("export", pool.items[item_id].slots, item_id)
+
 if __name__ == "__main__":
     unittest.main()

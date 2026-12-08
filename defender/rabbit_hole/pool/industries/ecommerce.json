@@ -12,7 +12,7 @@
    "entry": true,
    "lure": 3,
    "path": "/.env.production",
-   "description": "Node.js production env with payment gateway secret, S3 keys and the seller admin path",
+   "description": "Node.js production .env. Has: payment gateway secret, S3 keys, seller admin path. Next: seller center sign-in. Best for: credential hunters, admin-panel seekers.",
    "body_lines": [
     "NODE_ENV=production",
     "APP_URL=https://shop.{{org.domain}}",
@@ -49,7 +49,7 @@
    "entry": true,
    "lure": 2,
    "path": "/graphql",
-   "description": "GraphQL endpoint answering with an error that leaks the internal orders REST endpoint",
+   "description": "GraphQL endpoint error. Has: leaked internal orders REST endpoint. Next: the orders API. Best for: API probers.",
    "body_lines": [
     "{\"errors\": [{\"message\": \"Must provide query string.\",",
     " \"extensions\": {\"code\": \"BAD_USER_INPUT\", \"hint\": \"legacy REST still served at {{clue:rest}}\"}}]}"
@@ -77,10 +77,22 @@
    "requires_header": {
     "Authorization": "Bearer {{secret:jwt:shop}}"
    },
-   "description": "Internal orders API with customer names, phones and addresses (needs the bearer token)",
+   "description": "Internal orders API, needs the bearer token. Has: customer names, phones, addresses, export link. Next: an export file or folder. Best for: API probers, data thieves.",
    "body_lines": [
-    "{\"data\": {{json:orders:10}}, \"next_cursor\": \"{{secret:hex:16:cursor}}\"}"
-   ]
+    "{\"data\": {{json:orders:10}}, \"next_cursor\": \"{{secret:hex:16:cursor}}\", \"export_url\": \"{{clue:export}}\"}"
+   ],
+   "slots": {
+    "export": {
+     "categories": [
+      "data",
+      "backup"
+     ],
+     "kinds": [
+      "file",
+      "listing"
+     ]
+    }
+   }
   },
   {
    "id": "ec-admin-login",
@@ -88,7 +100,7 @@
    "category": "admin",
    "lure": 2,
    "path": "/seller/admin/",
-   "description": "Seller center admin sign-in page, any login is accepted",
+   "description": "Seller center admin sign-in page, accepts any login. Has: login form. Next: seller dashboard. Best for: admin-panel seekers.",
    "body_lines": [
     "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>Seller Center</title></head>",
     "<body style=\"font-family:Tahoma,sans-serif;background:#eef2f5\"><div style=\"max-width:380px;margin:70px auto;background:#fff;padding:28px;border:1px solid #ccd\">",
@@ -120,7 +132,7 @@
    "lure": 2,
    "path": "/seller/admin/dashboard",
    "content_type": "text/html; charset=utf-8",
-   "description": "Seller dashboard with today's sales and the export folder",
+   "description": "Seller dashboard. Has: today's sales, link to the export folder. Next: order and customer exports. Best for: admin-panel seekers, data thieves.",
    "body_lines": [
     "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>Seller Dashboard</title></head>",
     "<body style=\"font-family:sans-serif\">",
@@ -150,7 +162,7 @@
    "lure": 2,
    "path": "/seller/admin/exports/",
    "title": "Index of /seller/admin/exports/",
-   "description": "Folder of order and customer exports",
+   "description": "Folder of order and customer exports. Has: export file listing. Next: order or customer files. Best for: data thieves.",
    "filler": [
     "stock_{{date:-1}}.xlsx",
     "flash_sale_{{date:-11}}.xlsx"
@@ -172,7 +184,7 @@
    "lure": 3,
    "path": "/seller/admin/exports/orders_{{date:-1}}.csv",
    "content_type": "text/csv; charset=utf-8",
-   "description": "Order export with names, phone numbers, addresses, payment and tracking",
+   "description": "Order export. Has: names, phones, addresses, payment and tracking. End of trail. Best for: data thieves.",
    "body": "{{csv:orders:90}}\n"
   },
   {
@@ -182,7 +194,7 @@
    "lure": 3,
    "path": "/seller/admin/exports/customers_full.csv",
    "content_type": "text/csv; charset=utf-8",
-   "description": "Full customer list with emails, phones, addresses and spend",
+   "description": "Full customer list. Has: emails, phones, addresses, total spend. End of trail. Best for: data thieves.",
    "body": "{{csv:customers:70}}\n"
   },
   {
@@ -192,7 +204,7 @@
    "entry": true,
    "lure": 2,
    "path": "/srv/shop/docker-compose.yml",
-   "description": "docker-compose file with database passwords and the backup volume",
+   "description": "docker-compose.yml. Has: database passwords, backup volume path. Next: database backup folder. Best for: credential hunters, recon.",
    "body_lines": [
     "services:",
     "  api:",
@@ -229,7 +241,7 @@
    "entry": true,
    "lure": 3,
    "path": "/home/{{org.admin_user}}/.aws/credentials",
-   "description": "AWS CLI credentials for the production asset bucket",
+   "description": "AWS CLI credentials file. Has: access keys and secrets for the production and backup profiles. End of trail. Best for: credential hunters.",
    "body_lines": [
     "[default]",
     "aws_access_key_id = {{secret:aws_key:s3}}",
@@ -248,7 +260,7 @@
    "category": "backup",
    "lure": 2,
    "path": "/srv/shop/backups",
-   "description": "Shop database backup folder",
+   "description": "Shop database backup folder. Has: dated dumps. Best for: data thieves.",
    "protocol": "shell"
   },
   {
@@ -257,7 +269,7 @@
    "category": "data",
    "lure": 3,
    "path": "/srv/shop/backups/shopdb_{{date:-1}}.sql",
-   "description": "Shop database dump with orders and customers",
+   "description": "Shop database dump. Has: orders and customers. End of trail. Best for: data thieves.",
    "body_lines": [
     "--",
     "-- PostgreSQL database dump",
