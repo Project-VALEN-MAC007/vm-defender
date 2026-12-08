@@ -63,6 +63,7 @@ class SessionState:
     # Level 2 knobs (style, richness, naming), frozen once Jev picked them or after a few requests.
     knobs: dict = field(default_factory=dict)      # knob -> locked value
     knobs_by: dict = field(default_factory=dict)   # knob -> "jev" | "fallback" | "off"
+    knob_requests: int = 0                          # decoy requests served so far, this one included
     renames: dict = field(default_factory=dict)   # item id -> renamed path
     aliases: dict = field(default_factory=dict)   # renamed path -> item id
 
@@ -372,24 +373,25 @@ class WebEngine:
     KNOB_GRACE_REQUESTS = 2
 
     def _knobs(self, state: SessionState, source_ip) -> dict:
-        """Level 2 knobs for this session, each locked on its own and never changed after:
-        a switched-off knob is "off" at once; a knob Jev picks (its plan value, "plain"
-        included) before the attacker has made KNOB_GRACE_REQUESTS requests locks as "jev";
-        otherwise it locks at its default as "fallback" once that many requests have been
-        served with the default, and a plan arriving later is ignored for this session."""
+        """Level 2 knobs for this session, each locked on its own and never changed after.
+        Counting this request: a switched-off knob is "off" at once; a knob Jev has picked
+        (its plan value, "plain" included) by the KNOB_GRACE_REQUESTS-th request locks as
+        "jev"; otherwise it locks at its default as "fallback" on that request, so the event
+        of that request already says so and a plan arriving later cannot change the session."""
+        state.knob_requests += 1
         if len(state.knobs_by) < len(knobs_mod.NAMES):
             names = knobs_mod.enabled(self.config.ai)
             planned = {n: v for n, v in self.plans.knobs_for_ip(str(source_ip or "")).items() if n in names}
-            grace = len(state.accessed) >= self.KNOB_GRACE_REQUESTS
+            grace = state.knob_requests >= self.KNOB_GRACE_REQUESTS
             for name in knobs_mod.NAMES:
                 if name in state.knobs_by:
                     continue
                 if name not in names:
                     state.knobs[name], state.knobs_by[name] = knobs_mod.default(name), "off"
-                elif grace:  # the attacker already saw the default: a later plan must not change it
-                    state.knobs[name], state.knobs_by[name] = knobs_mod.default(name), "fallback"
                 elif name in planned:
                     state.knobs[name], state.knobs_by[name] = planned[name], "jev"
+                elif grace:
+                    state.knobs[name], state.knobs_by[name] = knobs_mod.default(name), "fallback"
                 else:
                     continue
                 if name == "naming":

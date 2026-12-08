@@ -107,26 +107,27 @@ class Engine:
         return value if isinstance(value, str) else None
 
     def session_style(self, ctx: dict, bundle: dict) -> str:
-        """Level 2 style knob, frozen once Jev picked it or after a couple of files."""
+        """Level 2 style knob, locked once and never changed: "off" when switched off, Jev's pick
+        if the plan has it by the second decoy access, else "fallback" on that second access."""
+        ctx["style_files"] = ctx.get("style_files", 0) + 1  # decoy files served, this one included
         if ctx.get("style_by") is not None:
             return ctx["style"]
         styles = bundle.get("styles") or {}
         if not styles:  # style knob switched off in the Rabbit Hole config
             ctx["style"], ctx["style_by"] = "plain", "off"
             return "plain"
-        if len(ctx["accessed"]) >= KNOB_GRACE_ACCESSES:  # already seen with the default: keep it
-            ctx["style"], ctx["style_by"] = "plain", "fallback"
-            return "plain"
         planned = self.style_for(ctx["ip"])
         if planned is not None and planned in styles:  # Jev's pick, "plain" included: lock now
             ctx["style"], ctx["style_by"] = planned, "jev"
             return planned
+        if ctx["style_files"] >= KNOB_GRACE_ACCESSES:  # second file with the default: lock it here
+            ctx["style"], ctx["style_by"] = "plain", "fallback"
         return "plain"
 
     @staticmethod
     def new_context(ip: str, session: str, protocol: str) -> dict:
         return {"ip": ip, "session": session, "protocol": protocol, "choices": {}, "revealed": {},
-                "depths": {}, "meta": {}, "accessed": [], "style": "plain", "style_by": None}
+                "depths": {}, "meta": {}, "accessed": [], "style": "plain", "style_by": None, "style_files": 0}
 
     # ---------- choosing ----------
     def _fallback(self, salt: str, session: str, key: str, candidates: list, items: dict) -> list:

@@ -157,7 +157,9 @@ class ShellPoolTests(unittest.TestCase):
         cnf, notes = self.items["sh-mysql-cnf"]["path"], self.items["sh-notes"]["path"]
         protocol = self.session()
         protocol.fs.file_contents(notes)
+        self.assertNotIn("knobs", self.events()[-1])
         protocol.fs.file_contents(self.items["sh-history"]["path"])
+        self.assertEqual(self.events()[-1]["knobs_by"], {"style": "fallback"})  # locked on the second file
         self.plan_path.write_text(json.dumps({"ips": {ATTACKER: {"knobs": {"style": {"value": "urgent"}}}}}),
                                   encoding="utf-8")
         content = protocol.fs.file_contents(cnf).decode()

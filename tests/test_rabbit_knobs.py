@@ -139,7 +139,11 @@ class KnobWebTests(unittest.TestCase):
         # Codex NO-GO #9: a knob shown with its default for two requests must lock as fallback.
         engine = self.engine(None)
         first = get(engine, "/.git/config")
-        get(engine, "/robots.txt")
+        self.assertNotIn("knobs", first.event)
+        second = get(engine, "/robots.txt")
+        # Codex NO-GO #10: the lock shows on the second request itself, so a session that ends
+        # after two requests is counted as fallback.
+        self.assertEqual(second.event["knobs_by"], {"style": "fallback", "richness": "fallback", "naming": "fallback"})
         (self.root / "plan.json").write_text(json.dumps({"version": 1, "ips": {ATTACKER: {"knobs": {
             "style": {"value": "urgent"}, "naming": {"value": "final"}, "richness": {"value": "bulk"}}}}}),
             encoding="utf-8")
@@ -175,7 +179,9 @@ class KnobAnalyticsTests(unittest.TestCase):
         events = [get(engine, path).event for path in ("/.git/config", "/deploy/NOTES.txt")]
         summary = analytics.summarize(analytics.windows(events, 600))
         self.assertEqual(summary["by_knob"]["style"]["urgent (jev)"]["sessions"], 1)
-        self.assertNotIn("naming", summary["by_knob"])  # Jev picked only the style; naming never locked here
+        # Jev picked only the style; naming locked as fallback on the second request, so this
+        # two-request session is counted in the fallback group (Codex NO-GO #10).
+        self.assertEqual(summary["by_knob"]["naming"]["as_is (fallback)"]["sessions"], 1)
 
 
 class KnobPlannerTests(unittest.TestCase):
