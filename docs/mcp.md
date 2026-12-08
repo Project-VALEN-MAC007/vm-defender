@@ -4,7 +4,7 @@
 "ชั่วโมงที่ผ่านมาใครติดกับดักนานสุด และ Jev หลอกเขาด้วยอะไร" โดยไม่ต้อง copy log ไปวาง
 
 ```
-AI (Claude/Codex) ──MCP stdio──> ssh ──> Defender: python3 -m defender.mcp
+AI (Claude/Codex) ──MCP stdio──> ssh ──> Defender: python3 -I /opt/trap/run_mcp.py
                                               │ อ่านอย่างเดียว
                                               ├─ eve.json (Suricata)
                                               ├─ decisions.jsonl (Decision Engine)
@@ -40,10 +40,12 @@ AI (Claude/Codex) ──MCP stdio──> ssh ──> Defender: python3 -m defend
 
 โค้ดมากับ release ปกติ ไม่ต้องติดตั้งแพ็กเกจ ให้รันในชื่อผู้ใช้ `trap-dashboard` เพราะอ่าน log และ key ของ Jev ได้อยู่แล้ว
 
-1. อนุญาตให้ผู้ใช้ SSH (`kali`) เรียก **คำสั่งนี้คำสั่งเดียว** ในชื่อ `trap-dashboard`:
+1. อนุญาตให้ผู้ใช้ SSH (`kali`) เรียก **คำสั่งนี้คำสั่งเดียว** ในชื่อ `trap-dashboard`
+   (`-I` + `run_mcp.py` ทำให้ Python โหลดโค้ดจาก `/opt/trap` เท่านั้น ไม่สนโฟลเดอร์ที่เรียกคำสั่ง, ตัวแปร `PYTHON*`
+   หรือ site-packages ของผู้ใช้ จึงวางโมดูลปลอมแทรกไม่ได้; `/opt/trap` ต้องเป็นของ root และ kali เขียนไม่ได้):
 
    ```bash
-   echo 'kali ALL=(trap-dashboard) NOPASSWD: /usr/bin/env PYTHONPATH=/opt/trap /usr/bin/python3 -m defender.mcp --config /etc/trap/trap.json' \
+   echo 'kali ALL=(trap-dashboard) NOPASSWD: /usr/bin/python3 -I /opt/trap/run_mcp.py --config /etc/trap/trap.json' \
      | sudo tee /etc/sudoers.d/trap-mcp
    sudo chmod 440 /etc/sudoers.d/trap-mcp && sudo visudo -c
    ```
@@ -52,7 +54,7 @@ AI (Claude/Codex) ──MCP stdio──> ssh ──> Defender: python3 -m defend
 
    ```bash
    echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' | \
-     sudo -n -u trap-dashboard /usr/bin/env PYTHONPATH=/opt/trap /usr/bin/python3 -m defender.mcp --config /etc/trap/trap.json
+     sudo -n -u trap-dashboard /usr/bin/python3 -I /opt/trap/run_mcp.py --config /etc/trap/trap.json
    ```
 
 3. เครื่องที่จะใช้ AI ต้อง SSH เข้า Defender ด้วย key ได้โดยไม่ถามรหัส (`ssh -p 2221 kali@127.0.0.1 true` ต้องผ่าน)
@@ -62,7 +64,7 @@ AI (Claude/Codex) ──MCP stdio──> ssh ──> Defender: python3 -m defend
 คำสั่งที่ทุกโปรแกรมใช้เหมือนกัน (เครื่อง CyberRoom, management SSH พอร์ต 2221):
 
 ```
-ssh -p 2221 -o BatchMode=yes kali@127.0.0.1 sudo -n -u trap-dashboard /usr/bin/env PYTHONPATH=/opt/trap /usr/bin/python3 -m defender.mcp --config /etc/trap/trap.json
+ssh -p 2221 -o BatchMode=yes kali@127.0.0.1 sudo -n -u trap-dashboard /usr/bin/python3 -I /opt/trap/run_mcp.py --config /etc/trap/trap.json
 ```
 
 **Claude Desktop** — Settings → Developer → Edit Config (`claude_desktop_config.json`):
@@ -73,8 +75,8 @@ ssh -p 2221 -o BatchMode=yes kali@127.0.0.1 sudo -n -u trap-dashboard /usr/bin/e
     "trap": {
       "command": "ssh",
       "args": ["-p", "2221", "-o", "BatchMode=yes", "kali@127.0.0.1",
-               "sudo", "-n", "-u", "trap-dashboard", "/usr/bin/env", "PYTHONPATH=/opt/trap",
-               "/usr/bin/python3", "-m", "defender.mcp", "--config", "/etc/trap/trap.json"]
+               "sudo", "-n", "-u", "trap-dashboard",
+               "/usr/bin/python3", "-I", "/opt/trap/run_mcp.py", "--config", "/etc/trap/trap.json"]
     }
   }
 }
@@ -85,7 +87,7 @@ ssh -p 2221 -o BatchMode=yes kali@127.0.0.1 sudo -n -u trap-dashboard /usr/bin/e
 **Claude Code**
 
 ```bash
-claude mcp add trap -- ssh -p 2221 -o BatchMode=yes kali@127.0.0.1 sudo -n -u trap-dashboard /usr/bin/env PYTHONPATH=/opt/trap /usr/bin/python3 -m defender.mcp --config /etc/trap/trap.json
+claude mcp add trap -- ssh -p 2221 -o BatchMode=yes kali@127.0.0.1 sudo -n -u trap-dashboard /usr/bin/python3 -I /opt/trap/run_mcp.py --config /etc/trap/trap.json
 ```
 
 **Codex** (`~/.codex/config.toml`)
@@ -94,8 +96,8 @@ claude mcp add trap -- ssh -p 2221 -o BatchMode=yes kali@127.0.0.1 sudo -n -u tr
 [mcp_servers.trap]
 command = "ssh"
 args = ["-p", "2221", "-o", "BatchMode=yes", "kali@127.0.0.1",
-        "sudo", "-n", "-u", "trap-dashboard", "/usr/bin/env", "PYTHONPATH=/opt/trap",
-        "/usr/bin/python3", "-m", "defender.mcp", "--config", "/etc/trap/trap.json"]
+        "sudo", "-n", "-u", "trap-dashboard",
+        "/usr/bin/python3", "-I", "/opt/trap/run_mcp.py", "--config", "/etc/trap/trap.json"]
 ```
 
 **Cursor / VS Code** ใช้ `command` + `args` ชุดเดียวกับ Claude Desktop (ไฟล์ `.cursor/mcp.json` หรือ `.vscode/mcp.json`)

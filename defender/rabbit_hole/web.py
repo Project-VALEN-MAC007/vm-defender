@@ -486,8 +486,8 @@ class WebEngine:
                 chosen, by, confidence = [], "fallback", None
                 planned = plan.get(key) if isinstance(plan.get(key), dict) else {}
                 ids = {c.id: c for c in candidates}
-                for pick in planned.get("items") or []:
-                    if pick in ids and ids[pick] not in chosen and len(chosen) < slot.count:
+                for pick in planned.get("items") if isinstance(planned.get("items"), list) else []:
+                    if isinstance(pick, str) and pick in ids and ids[pick] not in chosen and len(chosen) < slot.count:
                         chosen.append(ids[pick])
                 if chosen:
                     by = "jev"

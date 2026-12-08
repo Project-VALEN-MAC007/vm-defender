@@ -51,6 +51,13 @@ def _mask_ipv6(match) -> str:
     return candidate
 
 
+def mask_addresses(text) -> str:
+    """Only addresses masked (IPv4, IPv6, email); ids and hashes are kept."""
+    text = EMAIL.sub("<email>", str(text))
+    text = IPV6.sub(_mask_ipv6, text)
+    return IPV4.sub("<ip>", text)
+
+
 def mask(text) -> str:
     """Free text (path, user agent) with addresses, emails and long tokens masked."""
     text = EMAIL.sub("<email>", str(text or ""))

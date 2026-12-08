@@ -167,6 +167,42 @@ class KnobPlannerTests(unittest.TestCase):
         low = [entry for entry in result["planned"][ATTACKER]["low"] if "knob" in entry]
         self.assertEqual({entry["knob"] for entry in low}, {"style", "richness", "naming"})
 
+    def test_malformed_jev_answers_never_raise(self):
+        # Codex NO-GO #4: a list or object where a string is expected must fall back, not crash.
+        class OddJev(FakeJev):
+            def ask(self, state, questions):
+                self.calls.append((state, questions))
+                odd = [["a"], {"x": 1}, 7, None, True, "not-an-option", "198.51.100.7"]
+                answers = {}
+                for n, name in enumerate(questions):
+                    answers[name] = {"choice": odd[n % len(odd)], "confidence": odd[(n + 1) % len(odd)],
+                                     "probabilities": odd[(n + 2) % len(odd)] if n % 2 else {"k": [1], ("t",): 1}}
+                answers["goal"] = {"choice": {"label": "198.51.100.7"}, "confidence": "high"}
+                return {"answers": answers}
+        result = self.planner(OddJev()).run_once()
+        self.assertEqual(result["status"], "ok")
+        outcome = result["planned"][ATTACKER]
+        self.assertEqual(outcome["picks"], [])
+        self.assertEqual(outcome["knobs"], [])
+        self.assertIsNone(outcome["goal"])
+        plan = json.loads((self.root / "plan.json").read_text()) if (self.root / "plan.json").exists() else {}
+        self.assertNotIn("198.51.100.7", json.dumps(plan))
+        for broken in ({"answers": ["x"]}, {"answers": None}, []):
+            class Broken(FakeJev):
+                def ask(self, state, questions, value=broken):
+                    return value
+            self.now += timedelta(minutes=1)
+            self.assertEqual(self.planner(Broken()).run_once()["status"], "ok")
+
+    def test_plan_file_with_odd_values_is_ignored_by_the_decoy(self):
+        (self.root / "plan.json").write_text(json.dumps({"version": 1, "ips": {ATTACKER: {
+            "choices": {"robots.first": {"items": [["x"], {"y": 1}, 3]}},
+            "knobs": {"style": {"value": ["urgent"]}, "naming": {"value": {"a": 1}}}}}}), encoding="utf-8")
+        engine = WebEngine(self.config, clock=Clock())
+        response = get(engine, "/robots.txt")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.event["clue_choices"][0]["by"], "fallback")
+
     def test_knobs_switched_off(self):
         self.config = load(write_config(self.root, ai={"enabled": True, "knobs": []}))
         fake = FakeJev()

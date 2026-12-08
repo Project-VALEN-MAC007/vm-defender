@@ -103,7 +103,8 @@ class Engine:
         plan = plans.get(ip) if isinstance(plans, dict) else None
         knobs = plan.get("knobs") if isinstance(plan, dict) else None
         pick = knobs.get("style") if isinstance(knobs, dict) else None
-        return pick.get("value") if isinstance(pick, dict) else None
+        value = pick.get("value") if isinstance(pick, dict) else None
+        return value if isinstance(value, str) else None
 
     def session_style(self, ctx: dict, bundle: dict) -> str:
         """Level 2 style knob, frozen once Jev picked it or after a couple of files."""
@@ -144,7 +145,8 @@ class Engine:
                 if len(fresh) >= count:
                     candidates = fresh
                 planned = plan.get(key) if isinstance(plan.get(key), dict) else {}
-                chosen = [c for c in planned.get("items") or [] if c in candidates][:count]
+                picks = planned.get("items") if isinstance(planned.get("items"), list) else []
+                chosen = [c for c in picks if isinstance(c, str) and c in candidates][:count]
                 by = "jev" if chosen else "fallback"
                 confidence = planned.get("confidence") if chosen and isinstance(planned.get("confidence"), (int, float)) else None
                 rest = [c for c in candidates if c not in chosen]

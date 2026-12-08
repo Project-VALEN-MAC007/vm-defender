@@ -70,6 +70,25 @@ def tls_inspection_client(raw: dict) -> str | None:
     return str(address)
 
 
+def read_answer(answers, name: str, options) -> tuple:
+    """One Jev answer as (ranked option keys, probabilities, confidence). Anything that is
+    not the documented shape (a list or object where a string is expected, a choice or
+    probability key outside ``options``, a non-number) is dropped, never raised on."""
+    answer = answers.get(name) if isinstance(answers, dict) else None
+    answer = answer if isinstance(answer, dict) else {}
+    raw = answer.get("probabilities")
+    probabilities = {k: float(v) for k, v in (raw.items() if isinstance(raw, dict) else ())
+                     if isinstance(k, str) and k in options and not isinstance(v, bool)
+                     and isinstance(v, (int, float))}
+    confidence = answer.get("confidence")
+    confidence = float(confidence) if isinstance(confidence, (int, float)) and not isinstance(confidence, bool) else None
+    ranked = sorted(probabilities, key=probabilities.get, reverse=True)
+    choice = answer.get("choice")
+    if isinstance(choice, str) and choice in options and choice not in ranked:
+        ranked.insert(0, choice)
+    return ranked, probabilities, confidence
+
+
 def activity(steps) -> dict:
     """Pace and pattern of the attacker's decoy requests: scanners fire at a
     fixed fast rate and ignore content; people pause, read and follow clues."""
@@ -372,7 +391,7 @@ class Planner:
             return {"error": str(exc), "asked": len(index) + len(pending),
                     "latency_ms": round((time.monotonic() - started) * 1000)}
         latency_ms = round((time.monotonic() - started) * 1000)
-        answers = data.get("answers") or {}
+        answers = data.get("answers") if isinstance(data, dict) and isinstance(data.get("answers"), dict) else {}
         minimum = float(self.config.ai.get("min_confidence", 0.5))
         margin = float(self.config.ai.get("min_margin", 0.0))
         floor = min(minimum, float(self.config.ai.get("min_confidence_floor", minimum)))
@@ -380,13 +399,7 @@ class Planner:
         choices = dict(previous)
         decided, picks, low = [], [], []
         for name, (item, slot) in index.items():
-            answer = answers.get(name) or {}
-            probabilities = {k: v for k, v in (answer.get("probabilities") or {}).items()
-                             if k in self.items and isinstance(v, (int, float))}
-            confidence = answer.get("confidence") if isinstance(answer.get("confidence"), (int, float)) else None
-            ranked = sorted(probabilities, key=probabilities.get, reverse=True)
-            if answer.get("choice") in self.items and answer["choice"] not in ranked:
-                ranked.insert(0, answer["choice"])
+            ranked, probabilities, confidence = read_answer(answers, name, self.items)
             key = pool_mod.slot_key(item.id, slot.name)
             rule = accept(ranked, probabilities, confidence, slot.count, minimum, margin, floor)
             if rule is None:
@@ -402,14 +415,7 @@ class Planner:
         knob_plan = dict((self.plans.get(ip) or {}).get("knobs") or {})
         knob_picks = []
         for name in pending:
-            answer = answers.get(f"knob_{name}") or {}
-            options = knobs_mod.KNOBS[name]["options"]
-            probabilities = {k: v for k, v in (answer.get("probabilities") or {}).items()
-                             if k in options and isinstance(v, (int, float))}
-            confidence = answer.get("confidence") if isinstance(answer.get("confidence"), (int, float)) else None
-            ranked = sorted(probabilities, key=probabilities.get, reverse=True)
-            if answer.get("choice") in options and answer["choice"] not in ranked:
-                ranked.insert(0, answer["choice"])
+            ranked, probabilities, confidence = read_answer(answers, f"knob_{name}", knobs_mod.KNOBS[name]["options"])
             rule = accept(ranked, probabilities, confidence, 1, minimum, margin, floor)
             if rule is None:
                 low.append({"knob": name, "top": ranked[0] if ranked else None, "confidence": confidence,
@@ -417,11 +423,12 @@ class Planner:
                 continue
             knob_plan[name] = {"value": ranked[0], "confidence": round(confidence, 3), "rule": rule}
             knob_picks.append({"knob": name, "value": ranked[0], "confidence": round(confidence, 3), "rule": rule})
-        goal = answers.get("goal") or {}
+        goal_ranked, _, goal_confidence = read_answer(answers, "goal", jev.QUESTIONS["intent"]["criteria"])
+        goal_label = goal_ranked[0] if goal_ranked else None
         self.plans[ip] = {"updated": now.isoformat(), "choices": choices, "knobs": knob_plan,
-                          "goal": {"label": goal.get("choice"), "confidence": goal.get("confidence")}}
-        return {"asked": len(index) + len(pending), "decided": decided, "goal": goal.get("choice"),
-                "goal_confidence": goal.get("confidence"), "picks": picks, "knobs": knob_picks, "low": low,
+                          "goal": {"label": goal_label, "confidence": goal_confidence}}
+        return {"asked": len(index) + len(pending), "decided": decided, "goal": goal_label,
+                "goal_confidence": goal_confidence, "picks": picks, "knobs": knob_picks, "low": low,
                 "latency_ms": latency_ms}
 
     def run_once(self) -> dict:

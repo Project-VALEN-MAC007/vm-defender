@@ -195,6 +195,53 @@ class TrapToolTests(unittest.TestCase):
         self.assertEqual(names, {"trap_overview", "trap_sessions", "trap_session", "trap_attacker",
                                  "trap_compare", "trap_ask_jev"})
 
+    def test_jev_and_plan_fields_cannot_carry_addresses(self):
+        # Codex NO-GO #4: goal and model come from Jev; a plan or log may hold anything.
+        raw = json.loads((self.root / "plan.json").read_text())
+        raw["ips"][ATTACKER]["goal"] = {"label": f"exfil to {SECOND}", "confidence": "0.9 from 2001:db8::5"}
+        raw["ips"][ATTACKER]["knobs"]["style"]["rule"] = f"ask {SECOND} or ops@example.test"
+        (self.root / "plan.json").write_text(json.dumps(raw), encoding="utf-8")
+        alias = self.tools["trap_sessions"]({"hours": 24, "sort": "deepest"})["sessions"][0]["attacker"]
+        result = self.tools["trap_attacker"]({"attacker": alias})
+        text = self.assertClean(result)
+        self.assertNotIn("2001:db8", text)
+        self.assertNotIn("example.test", text)
+        self.assertEqual(result["goal"], {"label": None, "confidence": None})
+
+        class EvilProfiler:
+            def profile(self, window, events):
+                return {"enabled": True, "model": f"jev {SECOND}",
+                        "intent": {"label": SECOND, "confidence": "x", "probabilities": {SECOND: 1, "recon": 0.2}},
+                        "automated": {"value": SECOND, "label_th": f"see {SECOND}"}, "skill": ["x"],
+                        "engaged": None, "uncertain": "yes"}
+        self.data.rabbit.profiler = lambda: EvilProfiler()
+        session = self.tools["trap_sessions"]({"hours": 24})["sessions"][0]["session"]
+        answer = self.tools["trap_ask_jev"]({"session": session})
+        self.assertClean(answer)
+        self.assertIsNone(answer["model"])
+        self.assertIsNone(answer["intent"]["label"])
+        self.assertEqual(answer["intent"]["probabilities"], {"recon": 0.2})
+
+    def test_scrub_masks_addresses_but_keeps_ids_and_times(self):
+        value = {f"k {SECOND}": [f"to {SECOND}", "fe80::1%eth0", "a@b.example", "2026-11-19T03:00:00+00:00",
+                                 "0123456789abcdef0123", 5, None]}
+        self.assertEqual(trap_tools.scrub(value), {"k <ip>": ["to <ip>", "<ip>", "<email>", "2026-11-19T03:00:00+00:00",
+                                                             "0123456789abcdef0123", 5, None]})
+
+    def test_launcher_ignores_modules_planted_in_the_working_directory(self):
+        import subprocess
+        import sys
+        launcher = Path(__file__).resolve().parent.parent / "run_mcp.py"
+        with tempfile.TemporaryDirectory() as planted:
+            (Path(planted) / "defender").mkdir()
+            (Path(planted) / "defender" / "__init__.py").write_text("raise SystemExit('PLANTED CODE RAN')\n")
+            done = subprocess.run([sys.executable, "-I", str(launcher), "--config", str(Path(planted) / "none.json")],
+                                  cwd=planted, capture_output=True, text=True, timeout=60,
+                                  env={"PYTHONPATH": planted, "PATH": "/usr/bin:/bin"})
+        self.assertNotIn("PLANTED", done.stdout + done.stderr)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("missing config", done.stderr)
+
     def test_safe_target(self):
         self.assertEqual(trap_tools.safe_target("/backup/db.sql"), "/backup/db.sql")
         self.assertEqual(trap_tools.safe_target(f"/x/{SECOND}"), "/x/<ip>")

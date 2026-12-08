@@ -429,6 +429,7 @@ class PlanStore:
         result = {}
         for name, pick in (raw or {}).items() if isinstance(raw, dict) else ():
             value = pick.get("value") if isinstance(pick, dict) else None
-            if name in knobs_mod.KNOBS and value in knobs_mod.KNOBS[name]["options"]:
+            if isinstance(name, str) and isinstance(value, str) and name in knobs_mod.KNOBS \
+                    and value in knobs_mod.KNOBS[name]["options"]:
                 result[name] = value
         return result

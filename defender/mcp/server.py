@@ -32,8 +32,9 @@ class Tool:
 
 
 class Server:
-    def __init__(self, name: str, version: str, tools: list, instructions: str = ""):
+    def __init__(self, name: str, version: str, tools: list, instructions: str = "", sanitize=None):
         self.name, self.version, self.instructions = name, version, instructions
+        self.sanitize = sanitize or (lambda value: value)
         self.tools = {tool.name: tool for tool in tools}
 
     # ---------- one message ----------
@@ -65,11 +66,11 @@ class Server:
             return _tool_error(f"unknown tool {params.get('name')!r}")
         arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
         try:
-            value = tool.handler(arguments)
+            value = self.sanitize(tool.handler(arguments))
         except ToolError as exc:
-            return _tool_error(str(exc))
+            return _tool_error(self.sanitize(str(exc)))
         except Exception as exc:  # report, keep serving
-            print(traceback.format_exc(), file=sys.stderr)
+            print(self.sanitize(traceback.format_exc()), file=sys.stderr)  # host log: no addresses either
             return _tool_error(f"{type(exc).__name__}: internal error")
         return {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False, default=str)}],
                 "structuredContent": value, "isError": False}
