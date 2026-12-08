@@ -314,11 +314,56 @@ class TrapToolTests(unittest.TestCase):
         self.assertEqual(done.returncode, 2)
         self.assertIn("missing config", done.stderr)
 
-    def test_safe_target(self):
-        self.assertEqual(trap_tools.safe_target("/backup/db.sql"), "/backup/db.sql")
-        self.assertEqual(trap_tools.safe_target(f"/x/{SECOND}"), "/x/<ip>")
-        self.assertEqual(trap_tools.safe_target("mysql -uroot -pS3cretPw"), "mysql -u<value> -p<value>")
+    def test_step_target_shapes_commands_and_only_shows_own_decoy_paths(self):
+        decoys = {"/opt/backup/backup.conf", "/backup/db.sql"}
+        target = trap_tools.step_target
+        # Codex NO-GO #7: a typed command that looks like an absolute path must still be shaped.
+        self.assertEqual(target({"path": "/tmp/hunter2x --key=S3cretPw", "command": "/tmp/hunter2x --key=S3cretPw"},
+                                "shell", decoys), "<path> --<flag>=<value>")
+        self.assertEqual(target({"path": "/tmp/hunter2x", "command": "/tmp/hunter2x"}, "shell", decoys), "<path>")
+        self.assertEqual(target({"path": "/opt/backup/backup.conf"}, "shell", decoys), "/opt/backup/backup.conf")
+        self.assertEqual(target({"path": "/root/hunter2x"}, "shell", decoys), "<path>")
+        self.assertEqual(target({"path": f"/x/{SECOND}"}, "web", decoys), "/x/<ip>")
+        self.assertEqual(target({"command": "mysql -uroot -pS3cretPw"}, "shell", decoys), "mysql -u<value> -p<value>")
 
+    def test_shell_session_commands_never_reach_the_model_as_typed(self):
+        shell_item = next(i for i in load(self.root / "rabbit-hole.json").pool(protocol="shell").items.values()
+                          if i.kind == "file")
+        start = NOW - timedelta(minutes=30)
+        typed = ["/tmp/hunter2x --key=S3cretPw", "cat /etc/hunter2x.conf", f"/usr/bin/ssh root@{SECOND}"]
+        rows = [{"timestamp": (start + timedelta(seconds=n)).isoformat(), "event": "rabbit_hole.shell",
+                 "profile": "cowrie", "protocol": "ssh", "session_id": "cowrie-abc", "source_ip": SECOND,
+                 "action": "read_attempt", "command": command, "scenario": "jev-pool", "node_id": shell_item.id,
+                 "resource_id": shell_item.id, "kind": "file", "depth": 1} for n, command in enumerate(typed)]
+        with (self.root / "web.jsonl").open("a", encoding="utf-8") as stream:
+            for row in rows:
+                stream.write(json.dumps(row) + "\n")
+        listing = self.tools["trap_sessions"]({"hours": 24, "channel": "shell"})
+        self.assertEqual(listing["total"], 1)
+        detail = self.tools["trap_session"]({"session": listing["sessions"][0]["session"]})
+        text = self.assertClean(detail)
+        self.assertNotIn("hunter2x", text)
+        self.assertNotIn("root@", text)
+        self.assertEqual([s["untrusted_target"] for s in detail["steps"]],
+                         ["<path> --<flag>=<value>", "cat <path>", "ssh <email>"])
+        # Jev gets the same shapes from a window trail (no raw events).
+        window = self.data.find_window(listing["sessions"][0]["session"])
+        state = jev.build_state(window, [])
+        for secret in ("hunter2x", "S3cretPw", SECOND):
+            self.assertNotIn(secret, state)
+
+    def test_empty_batch_is_an_error(self):
+        stdout = io.StringIO()
+        Server("t", "1", [], "").serve(io.StringIO("[]\n"), stdout)
+        self.assertEqual(json.loads(stdout.getvalue())["error"]["code"], -32600)
+
+    def test_newline_after_an_id_or_name_is_not_accepted(self):
+        server = Server("t", "1", [], "")
+        self.assertIs(server.valid_id("req-7\n"), __import__("defender.mcp.server", fromlist=["x"]).INVALID_ID)
+        self.assertEqual(server.valid_id("req-7"), "req-7")
+        from defender.rabbit_hole.redact import param_name, query_shape
+        self.assertEqual(param_name("id\n"), "<odd>")
+        self.assertEqual(query_shape("id%0A=1")[0]["name"], "<odd>")
 
 if __name__ == "__main__":
     unittest.main()

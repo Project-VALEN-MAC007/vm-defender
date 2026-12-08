@@ -383,8 +383,8 @@ class RabbitHoleService:
         for step in trail:  # one entry per page, in visiting order
             if steps and steps[-1]["path"] == step.get("path"):
                 continue
-            steps.append({"path": step.get("path"), "depth": step.get("depth"), "by": step.get("clue_by"),
-                          "confidence": step.get("clue_confidence")})
+            steps.append({"path": step.get("path"), "command": step.get("command"), "depth": step.get("depth"),
+                          "by": step.get("clue_by"), "confidence": step.get("clue_confidence")})
         decisions = []
         for key, choice in (plan.get("choices") or {}).items():
             item_id, _, slot = key.rpartition(".")

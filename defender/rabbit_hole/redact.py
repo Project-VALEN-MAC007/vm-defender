@@ -65,7 +65,7 @@ def mask(text) -> str:
     text = EMAIL.sub("<email>", str(text or ""))
     text = IPV6.sub(_mask_ipv6, text)
     text = IPV4.sub("<ip>", text)
-    return TOKEN.sub(lambda m: m.group(0) if READABLE.match(m.group(0)) else "<token>", text)
+    return TOKEN.sub(lambda m: m.group(0) if READABLE.fullmatch(m.group(0)) else "<token>", text)
 
 
 def _value_kind(value: str) -> str:
@@ -79,7 +79,7 @@ def _value_kind(value: str) -> str:
         return "email"
     if re.fullmatch(r"[0-9a-fA-F]{16,}", value):
         return "hex"
-    if TOKEN.fullmatch(value) and not READABLE.match(value):
+    if TOKEN.fullmatch(value) and not READABLE.fullmatch(value):
         return "token"
     if SIGNALS["url"].match(value):
         return "url"
@@ -107,7 +107,7 @@ def param_name(name) -> str:
     masked = mask(name)
     if masked != name:
         return masked[:32] if masked.startswith("<") and masked.endswith(">") else "<odd>"
-    if not PARAM_NAME.match(name) or not READABLE.match(re.sub(r"[\[\].]+", "_", name).strip("_")):
+    if not PARAM_NAME.fullmatch(name) or not READABLE.fullmatch(re.sub(r"[\[\].]+", "_", name).strip("_")):
         return "<odd>"
     return name
 

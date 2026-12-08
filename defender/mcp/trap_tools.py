@@ -105,12 +105,18 @@ def scrub(value):
     return mask_addresses(str(value))
 
 
-def safe_target(text) -> str:
-    """A decoy path or a shell command as a model may see it."""
-    text = str(text or "")[:512]
-    if text.startswith("/") and not any(c.isspace() for c in text):
-        return mask(text)[:200]
-    return command_shape(text)[:200]
+def step_target(step: dict, channel: str, decoy_paths) -> str:
+    """What one step touched, as a model may see it.
+    - a typed shell command: its shape only (command_shape), never the raw text
+    - a shell path: shown only if it is one of TRAP's own decoy files, else <path>
+    - a web request path: masked like everything sent to Jev"""
+    command = step.get("command")
+    if command:
+        return command_shape(str(command)[:512])[:200]
+    path = str(step.get("path") or "")[:512]
+    if channel != "web":
+        return path if path in decoy_paths else command_shape(path)[:200]
+    return mask(path)[:200]
 
 
 class TrapData:
@@ -130,6 +136,13 @@ class TrapData:
         self._key = secrets.token_bytes(32)
         self._aliases: dict = {}
         self._jev_calls: deque = deque()
+
+    def decoy_paths(self) -> frozenset:
+        """Paths of TRAP's own decoy items (web and shell): safe to show as they are."""
+        try:
+            return frozenset(self.rabbit._item_paths().values()) if self.rabbit.available else frozenset()
+        except Exception:
+            return frozenset()
 
     # ---------- pseudonyms ----------
     def alias(self, ip) -> str | None:
@@ -179,10 +192,12 @@ class TrapData:
                 "untrusted_user_agent": mask(window.get("user_agent") or "")[:200]}
         if trail:
             start = _stamp(window["start"])
+            decoys = self.decoy_paths()
             view["steps"] = [{
                 "t": round((_stamp(step.get("time")) - start).total_seconds(), 1)
                 if start and _stamp(step.get("time")) else None,
-                "action": step.get("action"), "untrusted_target": safe_target(step.get("path")),
+                "action": step.get("action"),
+                "untrusted_target": step_target(step, window["family"], decoys),
                 "category": step.get("category"), "depth": step.get("depth"), "status": step.get("status"),
                 "followed_clue": step.get("followed_clue"), "clue_by": step.get("clue_by"),
                 "clue_confidence": step.get("clue_confidence")} for step in window.get("trail", [])[-60:]]
@@ -271,6 +286,7 @@ def build_tools(data: TrapData) -> list:
             raise ToolError("Jev has no plan for this attacker (it may have been handled by the fixed "
                             "scenario or the plan expired)")
         plan = data.rabbit._plans().get(ip) or {}
+        decoys = data.decoy_paths()
         log = data.rabbit.plan_log(ip, limit=20)
         return {"attacker": arguments.get("attacker"), "updated": detail.get("updated"),
                 "goal": _goal(detail.get("goal")), "channel": detail.get("family"),
@@ -282,8 +298,9 @@ def build_tools(data: TrapData) -> list:
                                                                 "knobs", "knobs_low", "latency_ms")},
                                     "goal": _goal_label(row.get("goal")),
                                     "goal_confidence": _number(row.get("goal_confidence"))} for row in log],
-                "opened": [{"untrusted_target": safe_target(s.get("path")), "depth": s.get("depth"),
-                            "by": s.get("by"), "confidence": s.get("confidence")} for s in detail.get("steps") or []],
+                "opened": [{"untrusted_target": step_target(s, detail.get("family") or "shell", decoys),
+                            "depth": s.get("depth"), "by": s.get("by"), "confidence": _number(s.get("confidence"))}
+                           for s in detail.get("steps") or []],
                 "note": "Paths in clue_decisions are TRAP's own decoys. " + UNTRUSTED}
 
     def compare(arguments: dict) -> dict:
@@ -321,7 +338,7 @@ def build_tools(data: TrapData) -> list:
                                                                            "confidence")}
                    if isinstance(result.get(k), dict) else None for k in keep},
                 "uncertain": result.get("uncertain") is True, "cached": result.get("cached") is True,
-                "model": model if isinstance(model, str) and MODEL_NAME.match(model) else None,
+                "model": model if isinstance(model, str) and MODEL_NAME.fullmatch(model) else None,
                 "how_to_read": "Probabilities and confidence are model signals, not proof. Jev saw the same "
                                "redacted session summary as this server shows (no IPs, commands as shape)."}
 

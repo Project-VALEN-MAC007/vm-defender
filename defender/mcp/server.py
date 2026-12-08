@@ -68,7 +68,7 @@ class Server:
         plain strings with no address in them (checked here, whatever sanitizer is set) are echoed."""
         if isinstance(ident, int) and not isinstance(ident, bool) and -MAX_ID <= ident <= MAX_ID:
             return ident
-        if isinstance(ident, str) and ID_TEXT.match(ident) and mask_addresses(ident) == ident \
+        if isinstance(ident, str) and ID_TEXT.fullmatch(ident) and mask_addresses(ident) == ident \
                 and self.sanitize(ident) == ident:
             return ident
         return INVALID_ID
@@ -134,6 +134,8 @@ class Server:
             except (ValueError, RecursionError):
                 return _error(None, -32700, "parse error")
             if isinstance(message, list):  # batches are not used by MCP hosts; answer each
+                if not message:
+                    return _error(None, -32600, "invalid request")  # JSON-RPC: an empty batch is an error
                 replies = [r for r in (self.process_message(m) for m in message[:100]) if r is not None]
                 return replies or None
             return self.process_message(message)
