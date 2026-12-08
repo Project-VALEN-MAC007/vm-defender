@@ -62,6 +62,11 @@ DEFAULTS = {
         "api_key_path": "config/jev.key",
         "timeout_seconds": 5,
         "min_confidence": 0.5,
+        # A clue pick below min_confidence is still used when Jev ranks it clearly
+        # first: confidence >= min_confidence_floor and its probability beats the
+        # runner-up by at least min_margin. min_margin 0 turns this off.
+        "min_margin": 0.2,
+        "min_confidence_floor": 0.3,
         "cache_size": 500,
         "plan_interval_seconds": 5,
         "plan_window_minutes": 30,
@@ -180,6 +185,7 @@ def _validate_ai(ai: dict) -> None:
     if not isinstance(path, str) or not path.strip() or "\0" in path:
         raise ValueError("invalid_ai_api_key_path")
     for key, low, high in (("timeout_seconds", 1, 30), ("min_confidence", 0, 1), ("cache_size", 10, 10000),
+                           ("min_margin", 0, 1), ("min_confidence_floor", 0, 1),
                            ("plan_interval_seconds", 1, 300), ("plan_window_minutes", 1, 1440),
                            ("plan_max_calls_per_ip_hour", 1, 1000)):
         value = ai.get(key)

@@ -226,6 +226,57 @@ class PlannerTests(unittest.TestCase):
         plan = json.loads((self.root / "plan.json").read_text())["ips"][ATTACKER]
         self.assertEqual(plan["choices"], {})
 
+    def test_clear_lead_below_min_confidence_is_used(self):
+        # Jev 0.4 sure, but its pick (0.7) clearly beats the runner-up: use it.
+        self.planner(FakeJev(confidence=0.4)).run_once()
+        plan = json.loads((self.root / "plan.json").read_text())["ips"][ATTACKER]
+        self.assertTrue(plan["choices"])
+        self.assertTrue(all(c["rule"] == "margin" for c in plan["choices"].values()))
+
+    def test_margin_rule_can_be_turned_off(self):
+        config = load(write_config(self.root, ai={"enabled": True, "min_margin": 0}))
+        planner = Planner(config, self.root / "decisions.jsonl", [self.root / "eve.json"],
+                          [self.root / "web.jsonl"], self.root / "plan.json", client=FakeJev(confidence=0.4),
+                          clock=lambda: self.now)
+        planner.run_once()
+        plan = json.loads((self.root / "plan.json").read_text())["ips"][ATTACKER]
+        self.assertEqual(plan["choices"], {})
+
+    def test_state_shows_pace_queries_and_clue_following_without_ip(self):
+        rows = []
+        for n, (path, query, followed) in enumerate([("/robots.txt", "", False), ("/backup/", "", True),
+                                                     ("/backup/config.json", "download=1", True)]):
+            rows.append(json.dumps({"event": "rabbit_hole.web", "source_ip": ATTACKER, "session_id": "s",
+                                    "timestamp": (self.now + timedelta(seconds=4 * n)).isoformat(),
+                                    "method": "GET", "path": path, "query": query, "status": 200,
+                                    "followed_clue": followed, "action": "read_file"}))
+        (self.root / "web.jsonl").write_text("\n".join(rows) + "\n", encoding="utf-8")
+        planner = self.planner(FakeJev())
+        planner.ingest()
+        state = json.loads(planner.state(planner.attackers[ATTACKER]))
+        self.assertNotIn(ATTACKER, json.dumps(state))
+        self.assertEqual(state["activity"]["requests"], 3)
+        self.assertEqual(state["activity"]["followed_clues"], 2)
+        self.assertEqual(state["activity"]["median_gap_seconds"], 4.0)
+        self.assertEqual(state["decoy_steps"][2]["query"], "download=1")
+        self.assertNotIn("query", state["decoy_steps"][0])
+
+    def test_accept_rule(self):
+        from defender.rabbit_hole.planner import accept
+        probs = {"a": 0.45, "b": 0.2, "c": 0.35}
+        ranked = sorted(probs, key=probs.get, reverse=True)
+        self.assertEqual(accept(ranked, probs, 0.6, 1, 0.5, 0.2, 0.3), "confidence")
+        self.assertIsNone(accept(ranked, probs, 0.45, 1, 0.5, 0.2, 0.3))   # lead 0.10 < 0.2
+        wide = {"a": 0.55, "b": 0.15, "c": 0.3}
+        ranked = sorted(wide, key=wide.get, reverse=True)
+        self.assertEqual(accept(ranked, wide, 0.4, 1, 0.5, 0.2, 0.3), "margin")  # lead 0.25
+        self.assertIsNone(accept(ranked, wide, 0.25, 1, 0.5, 0.2, 0.3))   # under the floor
+        self.assertIsNone(accept(ranked, {}, 0.4, 1, 0.5, 0.2, 0.3))      # no probabilities
+        self.assertIsNone(accept([], wide, 0.9, 1, 0.5, 0.2, 0.3))
+        # count 2 (ranked a, c, b): the second pick c (0.30) must beat b (0.15) by the margin
+        self.assertIsNone(accept(ranked, wide, 0.4, 2, 0.5, 0.2, 0.3))
+        self.assertEqual(accept(ranked, wide, 0.4, 2, 0.5, 0.15, 0.3), "margin")
+
     def test_disabled_without_key_or_in_fixed_mode(self):
         fake = FakeJev()
         fake.has_key = False
