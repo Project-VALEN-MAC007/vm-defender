@@ -26,6 +26,7 @@ from typing import Callable
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from .config import RabbitConfig, load
+from . import knobs as knobs_mod
 from . import pool as pool_mod
 from .render import Faker, render
 
@@ -59,6 +60,11 @@ class SessionState:
     choices: dict = field(default_factory=dict)
     depths: dict = field(default_factory=dict)
     reveal_meta: dict = field(default_factory=dict)
+    # Level 2 knobs (style, richness, naming), frozen once Jev picked them or after a few requests.
+    knobs: dict = field(default_factory=dict)
+    knobs_by: str | None = None
+    renames: dict = field(default_factory=dict)   # item id -> renamed path
+    aliases: dict = field(default_factory=dict)   # renamed path -> item id
 
 
 @dataclass
@@ -363,9 +369,30 @@ class WebEngine:
         return node.status, content.encode("utf-8")
 
     # -- Jev pool mode -------------------------------------------------
+    KNOB_GRACE_REQUESTS = 2
+
+    def _knobs(self, state: SessionState, source_ip) -> dict:
+        """Level 2 knobs for this session. Jev's picks are frozen as soon as the plan
+        has them; without a plan the defaults are frozen after a couple of requests
+        so the decoy stops changing under the attacker."""
+        if state.knobs_by is not None:
+            return state.knobs
+        names = knobs_mod.enabled(self.config.ai)
+        planned = {n: v for n, v in self.plans.knobs_for_ip(str(source_ip or "")).items() if n in names}
+        values = {n: planned.get(n, knobs_mod.default(n)) for n in knobs_mod.NAMES}
+        if planned or len(state.accessed) >= self.KNOB_GRACE_REQUESTS:
+            state.knobs, state.knobs_by = values, "jev" if planned else "fallback"
+            state.renames = knobs_mod.rename_map(self.pool.items.values(), values["naming"],
+                                                 self.deployment.day(-1))
+            state.aliases = {new: iid for iid, new in state.renames.items()}
+        return values
+
     def _route_pool(self, method, path, headers, body, state, faker, event, out) -> tuple:
         pool = self.pool
+        knobs = self._knobs(state, event.get("source_ip"))
         item, item_id = pool.by_path.get(path), None
+        if item is None and path in state.aliases:
+            item = pool.items.get(state.aliases[path])
         if item is None and path + "/" in pool.by_path and pool.by_path[path + "/"].kind == "listing":
             out["Location"] = path + "/"
             return self._page(NOT_FOUND.replace("404 Not Found", "301 Moved Permanently"), out, 301)
@@ -413,6 +440,8 @@ class WebEngine:
             event["action"] = "call_api_denied"
             return 401, json.dumps({"error": f"missing or invalid {name}"}).encode()
         choices = self._choose(item, state, event.get("source_ip"), depth)
+        if state.knobs_by is not None:
+            event["knobs"], event["knobs_by"] = dict(state.knobs), state.knobs_by
         if choices:
             event["clue_choices"] = [{"slot": name, **state.choices[pool_mod.slot_key(item.id, name)]}
                                      for name in choices]
@@ -422,10 +451,11 @@ class WebEngine:
             target = next((c for chosen in choices.values() for c in chosen), None)
             if target is not None:
                 self._reveal(state, item, depth, choices)
-                out["Location"] = target.path
+                out["Location"] = state.renames.get(target.id, target.path)
                 self._accessed(state, resource)
                 return self._page(NOT_FOUND.replace("404 Not Found", "302 Found"), out, 302)
-        content = pool_mod.render_item(item, faker, choices, self.deployment, context, item_id)
+        content = pool_mod.render_item(item, faker, choices, self.deployment, context, item_id, knobs,
+                                       lambda other: state.renames.get(other.id, other.path))
         if content is None:
             out["Content-Type"] = "application/json"
             return 404, b'{"error":"not found"}'

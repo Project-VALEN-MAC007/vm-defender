@@ -35,6 +35,9 @@ BUNDLE_PATH = os.environ.get("TRAP_SHELL_POOL", "/cowrie/trapfs/trap-shell-pool.
 PLAN_PATH = os.environ.get("TRAP_PLAN", "/cowrie/trapfs/rabbit-hole-plan.json")
 LOG_PATH = os.environ.get("TRAP_SHELL_LOG", "/cowrie/cowrie-git/var/log/cowrie/trap-rabbit-shell.jsonl")
 CLUE = re.compile(r"\{\{\s*clue:([a-z0-9_-]{1,32})\s*\}\}")
+# Same rule as defender/rabbit_hole/knobs.py: a clue that is a whole comment line.
+COMMENT_CLUE = re.compile(r"^(\s*)(#|//|;|--)\s*[^{}]*?\{\{\s*clue:([a-z0-9_-]{1,32})\s*\}\}[\s.]*$")
+KNOB_GRACE_ACCESSES = 2
 CONTEXT = "_trap_rabbit"
 PROTOCOL_REF = "_trap_rabbit_protocol"
 
@@ -94,10 +97,29 @@ class Engine:
         choices = plan.get("choices") if isinstance(plan, dict) else None
         return choices if isinstance(choices, dict) else {}
 
+    def style_for(self, ip: str):
+        value = self.plan_file.get()
+        plans = value.get("ips") if isinstance(value, dict) else None
+        plan = plans.get(ip) if isinstance(plans, dict) else None
+        knobs = plan.get("knobs") if isinstance(plan, dict) else None
+        pick = knobs.get("style") if isinstance(knobs, dict) else None
+        return pick.get("value") if isinstance(pick, dict) else None
+
+    def session_style(self, ctx: dict, bundle: dict) -> str:
+        """Level 2 style knob, frozen once Jev picked it or after a couple of files."""
+        if ctx.get("style_by") is not None:
+            return ctx["style"]
+        styles = bundle.get("styles") or {}
+        planned = self.style_for(ctx["ip"])
+        style = planned if planned in styles else "plain"
+        if style != "plain" or len(ctx["accessed"]) >= KNOB_GRACE_ACCESSES:
+            ctx["style"], ctx["style_by"] = style, "jev" if style != "plain" else "fallback"
+        return style
+
     @staticmethod
     def new_context(ip: str, session: str, protocol: str) -> dict:
         return {"ip": ip, "session": session, "protocol": protocol, "choices": {}, "revealed": {},
-                "depths": {}, "meta": {}, "accessed": []}
+                "depths": {}, "meta": {}, "accessed": [], "style": "plain", "style_by": None}
 
     # ---------- choosing ----------
     def _fallback(self, salt: str, session: str, key: str, candidates: list, items: dict) -> list:
@@ -134,12 +156,17 @@ class Engine:
         return result
 
     @staticmethod
-    def fill(template: str, choices: dict, items: dict) -> str:
+    def fill(template: str, choices: dict, items: dict, wording: str | None = None) -> str:
         lines = []
         for line in template.split("\n"):
             names = CLUE.findall(line)
             if names and any(not choices.get(n) for n in names):
                 continue  # clue past the depth limit: drop the line
+            match = COMMENT_CLUE.match(line) if wording and len(names) == 1 else None
+            if match:
+                paths = ", ".join(items[i]["path"] for i in choices[names[0]])
+                lines.append(f"{match.group(1)}{match.group(2)} " + wording.replace("{path}", paths))
+                continue
             lines.append(CLUE.sub(lambda m: ", ".join(items[i]["path"] for i in choices.get(m.group(1)) or []), line))
         return "\n".join(lines)
 
@@ -156,6 +183,7 @@ class Engine:
             return None
         depth = ctx["depths"].get(item_id, 1)
         choices = self.choose(ctx, item_id, item, depth, bundle)
+        style = self.session_style(ctx, bundle)
         event = {"timestamp": datetime.fromtimestamp(self.clock(), timezone.utc).isoformat(),
                  "event": "rabbit_hole.shell", "profile": "cowrie", "protocol": ctx["protocol"],
                  "session_id": ctx["session"], "link": "cowrie_session", "source_ip": ctx["ip"],
@@ -169,6 +197,8 @@ class Engine:
                          clue_by=meta.get("by"), clue_confidence=meta.get("confidence"))
         if choices:
             event["clue_choices"] = [{"slot": name, **ctx["choices"][f"{item_id}.{name}"]} for name in choices]
+        if ctx.get("style_by") is not None:
+            event["knobs"], event["knobs_by"] = {"style": ctx["style"]}, ctx["style_by"]
         first = item_id not in ctx["accessed"]
         if first:
             ctx["accessed"].append(item_id)
@@ -183,7 +213,8 @@ class Engine:
             self.log(event)
         if item.get("kind") == "dir":
             return None
-        return self.fill(item.get("template") or "", choices, bundle["items"]).encode("utf-8")
+        wording = (bundle.get("styles") or {}).get(style)
+        return self.fill(item.get("template") or "", choices, bundle["items"], wording).encode("utf-8")
 
     def log(self, event: dict) -> None:
         try:

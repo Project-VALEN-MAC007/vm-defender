@@ -21,6 +21,7 @@ import json
 from pathlib import Path
 import re
 
+from . import knobs as knobs_mod
 from .render import Faker, placeholders, render
 
 POOL_DIR = Path(__file__).resolve().parent / "pool"
@@ -318,9 +319,14 @@ def fallback_order(secret: bytes, session: str, key: str, candidates: list) -> l
 # Rendering (shared by the web decoy and the dashboard preview)
 # ---------------------------------------------------------------------------
 
-def fill_clues(item: Item, choices: dict) -> str:
+def _path(item: Item, path_of=None) -> str:
+    return path_of(item) if path_of else item.path
+
+
+def fill_clues(item: Item, choices: dict, style: str = "plain", path_of=None) -> str:
     """Put the chosen paths into ``{{clue:x}}``. A line whose clue has no choice
-    (depth limit reached) is dropped, except in JSON where it becomes ""."""
+    (depth limit reached) is dropped, except in JSON where it becomes "".
+    A whole-line comment clue is reworded in ``style`` (level 2 knob)."""
     out = []
     for line in item.body.split("\n"):
         names = CLUE.findall(line)
@@ -330,32 +336,40 @@ def fill_clues(item: Item, choices: dict) -> str:
         if any(not choices.get(name) for name in names):
             if item.kind != "api":
                 continue
-        out.append(CLUE.sub(lambda m: ", ".join(c.path for c in choices.get(m.group(1)) or []), line))
+        if len(names) == 1 and item.kind != "api":
+            styled = knobs_mod.styled_line(line, style, ", ".join(_path(c, path_of) for c in choices[names[0]]))
+            if styled is not None:
+                out.append(styled)
+                continue
+        out.append(CLUE.sub(lambda m: ", ".join(_path(c, path_of) for c in choices.get(m.group(1)) or []), line))
     return "\n".join(out)
 
 
 def render_item(item: Item, faker: Faker, choices: dict, deployment: Faker, context: dict | None = None,
-                item_id: int | None = None) -> str | None:
+                item_id: int | None = None, knobs: dict | None = None, path_of=None) -> str | None:
+    knobs = knobs or {}
+    richness = knobs_mod.valid("richness", knobs.get("richness"))
     if item.kind == "listing":
-        return _listing(item, faker, choices, deployment)
+        return _listing(item, faker, choices, deployment, path_of)
     if item.kind == "people_api":
-        count = int(item.body or 10)
+        count = knobs_mod.scaled_count(int(item.body or 10), richness)
         people = faker.people(count)
         if item_id is None:
             return json.dumps({"items": [{k: p[k] for k in ("id", "name", "email", "role")} for p in people],
                               "total": count}, indent=2)
         match = [p for p in people if p["id"] == item_id]
         return json.dumps(match[0], indent=2) if match else None
-    return render(fill_clues(item, choices), faker, {}, context or {})
+    body = fill_clues(item, choices, knobs_mod.valid("style", knobs.get("style")), path_of)
+    return render(knobs_mod.scale(body, richness), faker, {}, context or {})
 
 
-def _listing(item: Item, faker: Faker, choices: dict, deployment: Faker) -> str:
+def _listing(item: Item, faker: Faker, choices: dict, deployment: Faker, path_of=None) -> str:
     from datetime import datetime
     from html import escape
     entries = []
     for children in choices.values():
         for child in children:
-            name = child.path[len(item.path):]
+            name = _path(child, path_of)[len(item.path):]
             size = "-" if child.kind == "listing" else str(len(render_item(child, faker, {}, deployment) or ""))
             entries.append((name, size))
     for name in item.filler:
@@ -406,3 +420,15 @@ class PlanStore:
         plan = self.data.get(ip)
         choices = plan.get("choices") if isinstance(plan, dict) else None
         return choices if isinstance(choices, dict) else {}
+
+    def knobs_for_ip(self, ip: str) -> dict:
+        """Level 2 knob picks for ``ip``: name -> option key (unknown keys dropped)."""
+        self._refresh()
+        plan = self.data.get(ip)
+        raw = plan.get("knobs") if isinstance(plan, dict) else None
+        result = {}
+        for name, pick in (raw or {}).items() if isinstance(raw, dict) else ():
+            value = pick.get("value") if isinstance(pick, dict) else None
+            if name in knobs_mod.KNOBS and value in knobs_mod.KNOBS[name]["options"]:
+                result[name] = value
+        return result

@@ -20,6 +20,7 @@ import re
 import shlex
 import zipfile
 
+from . import knobs as knobs_mod
 from . import pool as pool_mod
 from .config import RabbitConfig
 from .render import Faker, render
@@ -71,7 +72,10 @@ def shell_pool_bundle(config: RabbitConfig) -> dict:
             "slots": {slot.name: {"count": slot.count, "candidates": [c.id for c in pool.candidates(item, slot)]}
                       for slot in item.slots.values()}}
     return {"version": 1, "salt": _plugin_salt(config), "max_depth": config.limits["max_depth"],
-            "max_resources": config.limits["max_resources_per_session"], "items": items}
+            "max_resources": config.limits["max_resources_per_session"], "items": items,
+            # Level 2: clue wordings the plugin may use (only the style knob applies to shell files).
+            "styles": {key: option["text"] for key, option in knobs_mod.KNOBS["style"]["options"].items()
+                       if option["text"]} if "style" in knobs_mod.enabled(config.ai) else {}}
 
 
 def _static_files(config: RabbitConfig) -> dict:

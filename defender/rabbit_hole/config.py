@@ -67,6 +67,9 @@ DEFAULTS = {
         # runner-up by at least min_margin. min_margin 0 turns this off.
         "min_margin": 0.2,
         "min_confidence_floor": 0.3,
+        # Level 2: presentation knobs Jev picks per attacker (see rabbit_hole/knobs.py).
+        # [] keeps every decoy exactly as level 1 renders it.
+        "knobs": ["style", "richness", "naming"],
         "cache_size": 500,
         "plan_interval_seconds": 5,
         "plan_window_minutes": 30,
@@ -191,6 +194,10 @@ def _validate_ai(ai: dict) -> None:
         value = ai.get(key)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
             raise ValueError(f"invalid_ai_{key}")
+    knob_names = ai.get("knobs", [])
+    if not isinstance(knob_names, list) or any(n not in ("style", "richness", "naming") for n in knob_names) \
+            or len(set(knob_names)) != len(knob_names):
+        raise ValueError("invalid_ai_knobs")
 
 
 def _is_ip(value) -> bool:

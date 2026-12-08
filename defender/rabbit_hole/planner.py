@@ -30,6 +30,7 @@ import time
 from typing import Callable
 
 from . import jev
+from . import knobs as knobs_mod
 from . import pool as pool_mod
 from .config import RabbitConfig
 from .redact import mask, query_shape
@@ -329,8 +330,13 @@ class Planner:
                  "decoy_steps": steps}
         return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)[:jev.MAX_STATE_BYTES]
 
-    def questions(self, slots: list) -> tuple:
-        questions, index = {}, {}
+    def pending_knobs(self, ip: str) -> list:
+        """Knobs switched on whose value Jev has not settled for this attacker yet."""
+        decided = (self.plans.get(ip) or {}).get("knobs") or {}
+        return [n for n in knobs_mod.enabled(self.config.ai) if n not in decided]
+
+    def questions(self, slots: list, knob_names=()) -> tuple:
+        questions, index = knobs_mod.questions(knob_names), {}
         for n, (item, slot, candidates) in enumerate(slots):
             name = f"slot{n}"
             index[name] = (item, slot)
@@ -341,10 +347,12 @@ class Planner:
         return questions, index
 
     def plan_attacker(self, ip: str, attacker: Attacker, now: datetime) -> dict | None:
-        slots = self.open_slots(attacker)
-        if not slots:
+        pending = self.pending_knobs(ip)
+        slots = self.open_slots(attacker)[:MAX_QUESTIONS - len(pending)]
+        if not slots and not pending:
             return None
         text = self.state(attacker)
+        # A knob Jev was unsure about is asked again only when the attacker does something new.
         digest = hashlib.sha256((text + "|" + ",".join(pool_mod.slot_key(i.id, s.name) for i, s, _ in slots))
                                 .encode("utf-8")).hexdigest()
         if digest == attacker.last_hash:
@@ -354,14 +362,14 @@ class Planner:
             attacker.calls.popleft()
         if len(attacker.calls) >= int(self.config.ai.get("plan_max_calls_per_ip_hour", 30)):
             return {"skipped": "rate_limited"}
-        questions, index = self.questions(slots)
+        questions, index = self.questions(slots, pending)
         attacker.calls.append(now)
         attacker.last_hash = digest
         started = time.monotonic()
         try:
             data = self.client.ask(text, questions)
         except jev.JevError as exc:
-            return {"error": str(exc), "asked": len(index),
+            return {"error": str(exc), "asked": len(index) + len(pending),
                     "latency_ms": round((time.monotonic() - started) * 1000)}
         latency_ms = round((time.monotonic() - started) * 1000)
         answers = data.get("answers") or {}
@@ -391,11 +399,30 @@ class Planner:
             decided.append(key)
             picks.append({"slot": key, "items": ranked[:slot.count], "confidence": round(confidence, 3),
                           "rule": rule})
+        knob_plan = dict((self.plans.get(ip) or {}).get("knobs") or {})
+        knob_picks = []
+        for name in pending:
+            answer = answers.get(f"knob_{name}") or {}
+            options = knobs_mod.KNOBS[name]["options"]
+            probabilities = {k: v for k, v in (answer.get("probabilities") or {}).items()
+                             if k in options and isinstance(v, (int, float))}
+            confidence = answer.get("confidence") if isinstance(answer.get("confidence"), (int, float)) else None
+            ranked = sorted(probabilities, key=probabilities.get, reverse=True)
+            if answer.get("choice") in options and answer["choice"] not in ranked:
+                ranked.insert(0, answer["choice"])
+            rule = accept(ranked, probabilities, confidence, 1, minimum, margin, floor)
+            if rule is None:
+                low.append({"knob": name, "top": ranked[0] if ranked else None, "confidence": confidence,
+                            "lead": lead(ranked, probabilities, 1)})
+                continue
+            knob_plan[name] = {"value": ranked[0], "confidence": round(confidence, 3), "rule": rule}
+            knob_picks.append({"knob": name, "value": ranked[0], "confidence": round(confidence, 3), "rule": rule})
         goal = answers.get("goal") or {}
-        self.plans[ip] = {"updated": now.isoformat(), "choices": choices,
+        self.plans[ip] = {"updated": now.isoformat(), "choices": choices, "knobs": knob_plan,
                           "goal": {"label": goal.get("choice"), "confidence": goal.get("confidence")}}
-        return {"asked": len(index), "decided": decided, "goal": goal.get("choice"),
-                "goal_confidence": goal.get("confidence"), "picks": picks, "low": low, "latency_ms": latency_ms}
+        return {"asked": len(index) + len(pending), "decided": decided, "goal": goal.get("choice"),
+                "goal_confidence": goal.get("confidence"), "picks": picks, "knobs": knob_picks, "low": low,
+                "latency_ms": latency_ms}
 
     def run_once(self) -> dict:
         now = self.clock()

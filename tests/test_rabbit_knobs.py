@@ -1,0 +1,178 @@
+"""Level 2 knobs: Jev picks how the decoy looks, from options written in knobs.py."""
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from defender.rabbit_hole import knobs
+from defender.rabbit_hole.config import load, validate_raw, DEFAULTS
+from defender.rabbit_hole.web import WebEngine
+
+from test_rabbit_pool import ATTACKER, Clock, FakeJev, PlannerTests, get, write_config
+
+
+class KnobFunctionTests(unittest.TestCase):
+    def test_styled_line_rewords_only_whole_comment_clues(self):
+        line = "# deploy notes: {{clue:notes}}"
+        self.assertEqual(knobs.styled_line(line, "urgent", "/deploy/NOTES.txt"),
+                         "# URGENT - latest copy moved to /deploy/NOTES.txt, do not share outside ops")
+        self.assertEqual(knobs.styled_line("  // see {{clue:x}}", "casual", "/a"), "  // old copy still at /a")
+        self.assertIsNone(knobs.styled_line(line, "plain", "/x"))
+        self.assertIsNone(knobs.styled_line("url = {{clue:x}}", "urgent", "/x"))
+        self.assertIsNone(knobs.styled_line('"next": "{{clue:x}}",', "urgent", "/x"))
+        self.assertIsNone(knobs.styled_line(line, "made-up", "/x"))
+
+    def test_renamed_patterns(self):
+        self.assertEqual(knobs.renamed("/backup/customers_2026-12-01.csv", "final", "2026-12-07"),
+                         "/backup/customers_final_v2.csv")
+        self.assertEqual(knobs.renamed("/backup/db.sql", "dated", "2026-12-07"), "/backup/db_2026-12-07.sql")
+        self.assertEqual(knobs.renamed("/backup/db.sql", "bak", "x"), "/backup/db.sql.bak")
+        for kept in ("/backup/", "/backup/.htpasswd", "/backup/README", "/x/y.csv"):
+            self.assertEqual(knobs.renamed(kept, "as_is" if kept == "/x/y.csv" else "final", "d"), kept)
+
+    def test_scale_only_grows_and_is_capped(self):
+        text = "{{csv:patients:40}} {{people_csv:12}} {{row:patients:3:hn}} {{sql:accounts:100}}"
+        self.assertEqual(knobs.scale(text, "normal"), text)
+        self.assertEqual(knobs.scale(text, "rich"),
+                         "{{csv:patients:100}} {{people_csv:30}} {{row:patients:3:hn}} {{sql:accounts:200}}")
+        self.assertEqual(knobs.scale(text, "bulk").count(":200}}"), 2)
+        self.assertEqual(knobs.scaled_count(10, "bulk"), 50)
+
+    def test_valid_falls_back_to_default(self):
+        self.assertEqual(knobs.valid("style", "urgent"), "urgent")
+        self.assertEqual(knobs.valid("style", "<script>"), "plain")
+        self.assertEqual(knobs.valid("naming", None), "as_is")
+
+    def test_questions_carry_option_descriptions_only(self):
+        q = knobs.questions(("style", "naming"))
+        self.assertEqual(set(q), {"knob_style", "knob_naming"})
+        self.assertEqual(q["knob_style"]["type"], "choice")
+        self.assertEqual(set(q["knob_style"]["criteria"]), set(knobs.KNOBS["style"]["options"]))
+
+    def test_config_validates_knob_list(self):
+        raw = json.loads(json.dumps(DEFAULTS))
+        validate_raw(raw)
+        for bad in (["style", "style"], ["colour"], "style"):
+            raw["ai"]["knobs"] = bad
+            with self.assertRaises(ValueError):
+                validate_raw(raw)
+        raw["ai"]["knobs"] = []
+        validate_raw(raw)
+
+
+class KnobWebTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def engine(self, knob_plan=None, choices=None, **ai):
+        config = load(write_config(self.root, ai={"enabled": True, **ai}))
+        if knob_plan is not None:
+            plan = {"choices": choices or {},
+                    "knobs": {n: {"value": v, "confidence": 0.9, "rule": "confidence"} for n, v in knob_plan.items()}}
+            (self.root / "plan.json").write_text(json.dumps({"version": 1, "ips": {ATTACKER: plan}}), encoding="utf-8")
+        return WebEngine(config, clock=Clock())
+
+    def test_plan_style_rewords_the_clue_and_is_logged(self):
+        engine = self.engine({"style": "urgent"}, {"git-config.notes": {"items": ["deploy-notes"], "confidence": 0.9}})
+        response = get(engine, "/.git/config")
+        body = response.body.decode()
+        self.assertIn("# URGENT - latest copy moved to /deploy/NOTES.txt, do not share outside ops", body)
+        self.assertNotIn("deploy notes:", body)
+        self.assertEqual(response.event["knobs"]["style"], "urgent")
+        self.assertEqual(response.event["knobs_by"], "jev")
+
+    def test_plan_naming_renames_clue_paths_and_routes_the_new_name(self):
+        engine = self.engine({"naming": "final"})
+        listing = get(engine, "/backup/old/").body.decode()
+        self.assertIn("users_export_final_v2.csv", listing)
+        renamed = get(engine, "/backup/old/users_export_final_v2.csv")
+        self.assertEqual(renamed.status, 200)
+        self.assertEqual(renamed.event["node_id"], "users-export")
+        self.assertIn("users_export_final_v2.csv", renamed.event["path"])
+
+    def test_plan_richness_makes_exports_larger(self):
+        normal = self.engine({"richness": "normal"})
+        path = normal.pool.items["users-export"].path
+        normal_body = get(normal, path).body
+        bulk = self.engine({"richness": "bulk"})
+        bulk_body = get(bulk, path).body
+        self.assertGreater(len(bulk_body), len(normal_body) * 3)
+
+    def test_without_plan_level1_output_is_unchanged_and_defaults_freeze(self):
+        engine = self.engine(None)
+        first = get(engine, "/.git/config")
+        self.assertNotIn("knobs", first.event)
+        self.assertIn("deploy notes:", first.body.decode())
+        get(engine, "/robots.txt")
+        third = get(engine, "/.git/config")
+        self.assertEqual(third.event["knobs_by"], "fallback")
+        self.assertEqual(third.event["knobs"], {"style": "plain", "richness": "normal", "naming": "as_is"})
+        self.assertEqual(first.body, third.body)
+        # A plan that shows up later does not change a frozen session.
+        (self.root / "plan.json").write_text(json.dumps({"version": 1, "ips": {ATTACKER: {
+            "knobs": {"style": {"value": "urgent"}}}}}), encoding="utf-8")
+        self.assertEqual(get(engine, "/.git/config").body, first.body)
+
+    def test_unknown_or_disabled_knob_values_are_ignored(self):
+        engine = self.engine({"style": "<script>alert(1)</script>", "naming": "final"}, knobs=["style"])
+        body = get(engine, "/.git/config").body.decode()
+        self.assertIn("deploy notes:", body)
+        self.assertNotIn("script", body)
+        self.assertEqual(get(engine, "/backup/old/users_export_final_v2.csv").status, 404)
+
+
+class KnobAnalyticsTests(unittest.TestCase):
+    setUp, tearDown, engine = KnobWebTests.setUp, KnobWebTests.tearDown, KnobWebTests.engine
+
+    def test_summary_groups_sessions_by_knob_value(self):
+        from defender.rabbit_hole import analytics
+        engine = self.engine({"style": "urgent"}, {"git-config.notes": {"items": ["deploy-notes"], "confidence": 0.9}})
+        events = [get(engine, path).event for path in ("/.git/config", "/deploy/NOTES.txt")]
+        summary = analytics.summarize(analytics.windows(events, 600))
+        self.assertEqual(summary["by_knob"]["style"]["urgent (jev)"]["sessions"], 1)
+        self.assertEqual(summary["by_knob"]["naming"]["as_is (jev)"]["windows"], 1)
+
+
+class KnobPlannerTests(unittest.TestCase):
+    setUp, tearDown, planner = PlannerTests.setUp, PlannerTests.tearDown, PlannerTests.planner
+
+    def test_planner_asks_knobs_once_with_the_slots(self):
+        fake = FakeJev()
+        planner = self.planner(fake)
+        result = planner.run_once()
+        _, questions = fake.calls[0]
+        self.assertTrue({"knob_style", "knob_richness", "knob_naming"} <= set(questions))
+        plan = json.loads((self.root / "plan.json").read_text())["ips"][ATTACKER]
+        for name in ("style", "richness", "naming"):
+            self.assertIn(plan["knobs"][name]["value"], knobs.KNOBS[name]["options"])
+        self.assertEqual(len(result["planned"][ATTACKER]["knobs"]), 3)
+        # Next round: the attacker did something new, but settled knobs are not asked again.
+        with (self.root / "web.jsonl").open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"timestamp": (self.now + timedelta(seconds=1)).isoformat(),
+                                     "source_ip": ATTACKER, "method": "GET", "path": "/robots.txt",
+                                     "status": 200, "node_id": "robots", "scenario": "jev-pool"}) + "\n")
+        self.now += timedelta(seconds=10)
+        planner.run_once()
+        for _, later in fake.calls[1:]:
+            self.assertFalse(any(name.startswith("knob_") for name in later))
+
+    def test_low_confidence_knob_keeps_default_and_is_reported(self):
+        fake = FakeJev(confidence=0.1)
+        result = self.planner(fake).run_once()
+        low = [entry for entry in result["planned"][ATTACKER]["low"] if "knob" in entry]
+        self.assertEqual({entry["knob"] for entry in low}, {"style", "richness", "naming"})
+
+    def test_knobs_switched_off(self):
+        self.config = load(write_config(self.root, ai={"enabled": True, "knobs": []}))
+        fake = FakeJev()
+        self.planner(fake).run_once()
+        self.assertFalse(any(name.startswith("knob_") for name in fake.calls[0][1]))
+
+
+if __name__ == "__main__":
+    unittest.main()

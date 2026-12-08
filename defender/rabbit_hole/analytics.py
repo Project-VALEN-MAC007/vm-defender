@@ -97,6 +97,9 @@ def windows(events: list, idle_timeout: int, now: datetime | None = None) -> lis
                     current["resources"].append(resource)
                 if event.get("followed_clue"):
                     current["clues_followed"].add(resource)
+                if isinstance(event.get("knobs"), dict) and not current.get("knobs"):
+                    current["knobs"] = {k: str(v) for k, v in event["knobs"].items()}
+                    current["knobs_by"] = event.get("knobs_by")
                 current["trail"].append({
                     "time": when.isoformat(), "resource": resource, "node_id": event.get("node_id"),
                     "scenario": event.get("scenario"), "depth": event.get("depth"),
@@ -137,6 +140,7 @@ def _finish(window: dict) -> dict:
         "scenarios": sorted(s for s in window["scenarios"] if s),
         "links": sorted(window["links"]), "denied_api_calls": window["denied"],
         "end_reason": window["end_reason"], "connection_seconds": window["connection_seconds"],
+        "knobs": window.get("knobs") or {}, "knobs_by": window.get("knobs_by"),
         "trail": window["trail"],
     }
 
@@ -186,6 +190,7 @@ def summarize(items: list, static_sessions: list | None = None) -> dict:
                "followed_clue_by": dict(Counter(step.get("clue_by") or "fixed" for item in items
                                                 for step in item["trail"] if step.get("followed_clue")))}
     summary.update(_strategy_view(items, block))
+    summary["by_knob"] = _knob_view(items, block)
     static = [s for s in (static_sessions or []) if s.get("profile") not in {"rabbithole"}]
     static_durations = [s["dwell_seconds"] for s in static if s.get("actions", 0) > 1]
     rabbit = summary["overall"]["average_duration_seconds"]
@@ -249,6 +254,17 @@ def _strategy_view(items: list, block) -> dict:
     decisions.sort(key=lambda d: d["time"], reverse=True)
     return {"by_strategy": by_strategy, "depth_examples": depth_examples,
             "jev_decisions": decisions[:200], "clue_timeline": _timeline(items)}
+
+
+def _knob_view(items: list, block) -> dict:
+    """Level 2: the same figures per knob value (e.g. sessions shown style=urgent
+    vs style=plain), so the thesis can say which presentation kept attackers longer."""
+    groups = defaultdict(lambda: defaultdict(list))
+    for item in items:
+        for name, value in (item.get("knobs") or {}).items():
+            groups[name][f"{value} ({item.get('knobs_by') or 'unknown'})"].append(item)
+    return {name: {value: block(rows) for value, rows in sorted(values.items())}
+            for name, values in sorted(groups.items())}
 
 
 def _timeline(items: list) -> dict:
