@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 from urllib.parse import parse_qs, urlparse, quote, urlencode
 
+from defender import behavior
 from .config import DashboardSettings
 from .data_store import JsonlTail, alert_transform, decision_transform
 from .metrics import calculate
@@ -474,6 +475,7 @@ def handler_factory(audit_path: Path | None = None, status_path: Path | None = N
     runtime = DashboardRuntime(settings)
     static_files = {"/static/rabbit-pool.js": ("rabbit-pool.js", "application/javascript; charset=utf-8"),
                     "/static/rabbit-overview.js": ("rabbit-overview.js", "application/javascript; charset=utf-8"),
+                    "/static/behavior.js": ("behavior.js", "application/javascript; charset=utf-8"),
                     "/static/jev-logo.png": ("jev-logo.png", "image/png")}
 
     class Handler(BaseHTTPRequestHandler):
@@ -563,6 +565,8 @@ def handler_factory(audit_path: Path | None = None, status_path: Path | None = N
             elif route in {"/api/events.json", "/api/reports.csv", "/api/honeypot.json", "/api/capabilities.json", "/api/thresholds.json", "/api/rule-backups.json", "/api/candidates.json",
                            "/api/policy.json"}:
                 self._scope_get(route, query, user)
+            elif route == "/api/behavior.json":
+                self._behavior_get(query)
             elif route.startswith("/api/rabbit-hole"):
                 self._rabbit_get(route, query, user)
             elif route.startswith("/api/web-deploy/"):
@@ -655,6 +659,26 @@ def handler_factory(audit_path: Path | None = None, status_path: Path | None = N
                     self._send_json({"items": list(runtime.state.load().get("candidates", {}).values())})
             except (ValueError, OSError) as exc:
                 self._send_json({"error": str(exc)}, 400)
+
+        def _behavior_get(self, query):
+            """Attacker behaviour page: every log source on one stage model (defender/behavior.py)."""
+            idle = 300
+            if runtime.rabbit.available:
+                try:
+                    idle = int(runtime.rabbit.config().limits["idle_timeout_seconds"])
+                except (ValueError, OSError, KeyError, TypeError):
+                    pass
+            cowrie = [r for r in runtime.state.visible(runtime.honeypot_store.rows())
+                      if str(r.get("eventid", "")).startswith("cowrie.")]
+            decoy = [e for e in runtime.rabbit_events() if e.get("event") in {"rabbit_hole.web", "rabbit_hole.shell"}]
+            ip = (query.get("ip") or [""])[0][:64] or None
+            try:
+                payload = behavior.build(runtime.alerts(), runtime.decisions(), decoy, cowrie,
+                                         (query.get("window") or ["24h"])[0], idle_seconds=idle, ip=ip)
+            except ValueError:
+                self._send_json({"error": "invalid_window"}, 400)
+                return
+            self._send_json(payload)
 
         def _rabbit_get(self, route, query, user):
             if not runtime.rabbit.available:

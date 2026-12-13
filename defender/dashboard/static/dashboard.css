@@ -909,3 +909,42 @@ button.small.sym-btn { min-width: 96px; }
   .release-form { grid-template-columns: 1fr; width: 100%; }
   .release-form button, .card-foot > button { width: 100%; }
 }
+
+/* ---- Attacker behaviour page (behavior.js) ---- */
+.bh-cards { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.bh-row2 { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; margin-bottom: 16px; }
+.bh-frow { display: grid; grid-template-columns: 200px 1fr 56px 110px; align-items: center; gap: 10px; padding: 5px 0; }
+.bh-flabel { color: var(--muted); font-size: 13px; }
+.bh-fbar { height: 10px; background: var(--panel-2); border-radius: var(--r-full); overflow: hidden; }
+.bh-fbar i { display: block; height: 100%; background: var(--accent); border-radius: var(--r-full); }
+.bh-frow small { color: var(--dim); }
+.bh-sub { margin: 14px 0 8px; font-size: 13px; color: var(--muted); }
+.bh-stage { display: inline-block; padding: 1px 8px; border-radius: var(--r-full); font-size: 12px; white-space: nowrap; }
+.bh-recon { background: var(--info-tonal); color: var(--info); }
+.bh-discovery { background: rgba(164, 177, 205, .14); color: var(--muted); }
+.bh-exploit { background: var(--critical-tonal); color: var(--critical); }
+.bh-credential { background: var(--warning-tonal); color: var(--warning); }
+.bh-collection { background: var(--accent-tonal); color: var(--accent); }
+.bh-persistence { background: rgba(200, 120, 255, .15); color: #c878ff; }
+.bh-other { background: var(--panel-2); color: var(--dim); }
+.bh-fbar i.bh-recon { background: var(--info); } .bh-fbar i.bh-discovery { background: var(--muted); }
+.bh-fbar i.bh-exploit { background: var(--critical); } .bh-fbar i.bh-credential { background: var(--warning); }
+.bh-fbar i.bh-collection { background: var(--accent); } .bh-fbar i.bh-persistence { background: #c878ff; }
+.bh-path { white-space: normal; } .bh-arrow { color: var(--dim); margin: 0 3px; }
+.bh-table tbody tr { cursor: pointer; } .bh-table tbody tr:hover td { background: var(--panel-2); }
+.bh-table tbody tr.selected td { background: var(--accent-tonal); }
+.bh-table tbody tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.bh-table .jev-pick, .bh-steps .jev-pick { color: var(--accent); font-size: 12px; }
+.bh-tools-bar { display: flex; gap: 12px; align-items: center; }
+.bh-check { white-space: nowrap; display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 13px; }
+.bh-tl-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.bh-lanes { border: 1px solid var(--line-soft); border-radius: var(--r-sm); padding: 8px 12px; margin-bottom: 12px; }
+.bh-lane { display: grid; grid-template-columns: 120px 1fr; align-items: center; height: 26px; }
+.bh-lane-track { position: relative; height: 2px; background: var(--line); }
+.bh-dot { position: absolute; top: -5px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; border: 2px solid var(--panel); }
+.bh-dot.followed { box-shadow: 0 0 0 2px var(--accent); }
+.bh-dot.bh-recon { background: var(--info); } .bh-dot.bh-discovery { background: var(--muted); }
+.bh-dot.bh-exploit { background: var(--critical); } .bh-dot.bh-credential { background: var(--warning); }
+.bh-dot.bh-collection { background: var(--accent); } .bh-dot.bh-persistence { background: #c878ff; }
+.bh-target { font-family: var(--mono); font-size: 12px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1100px) { .bh-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bh-row2 { grid-template-columns: 1fr; } .bh-frow { grid-template-columns: 140px 1fr 48px; } .bh-frow small { display: none; } }

@@ -60,6 +60,7 @@
         <button class="nav-btn active" data-view="overview"><svg aria-hidden="true"><use href="#icon-grid"></use></svg>ภาพรวม</button>
         <button class="nav-btn" data-view="alerts"><svg aria-hidden="true"><use href="#icon-alert"></use></svg>การแจ้งเตือน</button>
         <button class="nav-btn" data-view="rabbit"><svg aria-hidden="true"><use href="#icon-hole"></use></svg>Rabbit Hole</button>
+        <button class="nav-btn" data-view="behavior"><svg aria-hidden="true"><use href="#icon-route"></use></svg>พฤติกรรมผู้โจมตี</button>
         <button class="nav-btn" data-view="logs"><svg aria-hidden="true"><use href="#icon-list"></use></svg>ค้นหา Log</button>
         <button class="nav-btn" data-view="rules" data-admin><svg aria-hidden="true"><use href="#icon-rule"></use></svg>จัดการกฎ</button>
         <button class="nav-btn jv-retired" data-view="deploy" data-admin aria-hidden="true" tabindex="-1"><svg aria-hidden="true"><use href="#icon-deploy"></use></svg>Deploy หน้าเว็บ</button>
@@ -217,6 +218,21 @@
           </div>
         </section>
 
+        <section id="behavior" class="view">
+          <p class="section-intro">รวม Suricata, Decision Engine, เว็บลวง, Shell ลวง และ Cowrie เป็นเส้นเดียวต่อผู้โจมตี: สำรวจ → ค้นหา → โจมตี → หารหัสผ่าน → เก็บข้อมูล (ช่วงเวลาตามตัวเลือกด้านบน)</p>
+          <p id="bh-error" class="error"></p>
+          <div class="grid stats bh-cards" id="bh-cards"></div>
+          <div class="bh-row2">
+            <div class="card"><div class="card-head"><h3 class="card-title">ผู้โจมตีหลุดออกจากกับดักตรงไหน</h3></div><div class="card-body" id="bh-funnel"></div></div>
+            <div class="card"><div class="card-head"><h3 class="card-title">เหตุการณ์แยกตามขั้นการโจมตี</h3></div><div class="card-body"><div id="bh-stages"></div><h4 class="bh-sub">ทูลที่ตรวจพบ</h4><div id="bh-tools"></div></div></div>
+          </div>
+          <div class="card"><div class="card-head"><h3 class="card-title">Jev เทียบกับตัวเลือกสำรอง (ผู้โจมตีจริง)</h3><span class="data-note">ค่ากลางต่อผู้โจมตีที่เปิดไฟล์ลวง</span></div>
+            <div class="table-wrap"><table><thead><tr><th>กลุ่ม</th><th>ผู้โจมตี</th><th>ลึกสุด</th><th>ตามเบาะแส</th><th>เวลาในกับดัก</th><th>ถึงของลวง</th></tr></thead><tbody id="bh-jev"></tbody></table></div></div>
+          <div class="card"><div class="card-head"><h3 class="card-title">ผู้โจมตี <small id="bh-count"></small></h3>
+            <div class="bh-tools-bar"><input id="bh-q" type="search" placeholder="ค้นหา IP หรือทูล" aria-label="ค้นหาผู้โจมตี"><label class="bh-check"><input id="bh-trapped" type="checkbox"> เฉพาะที่ติดกับดัก</label></div></div>
+            <div class="table-wrap"><table class="bh-table"><thead><tr><th>IP</th><th>เส้นทาง (ขั้นที่ผ่าน)</th><th>ทูล</th><th>ลึก</th><th>ตามเบาะแส</th><th>เวลาในกับดัก</th><th>ถึง</th><th>ล่าสุด</th></tr></thead><tbody id="bh-rows"></tbody></table></div></div>
+          <div class="card"><div class="card-head"><h3 class="card-title">เส้นเวลาของผู้โจมตี</h3></div><div class="card-body" id="bh-timeline"></div></div>
+        </section>
         <section id="deploy" class="view jv-retired" aria-hidden="true">
           <div class="rh-head"><div><h3>Deploy หน้าเว็บ Honeypot</h3><p>Defender clone เว็บจริงแล้วส่งสำเนาไปให้ SNARE บน Honeypot ตรวจดูก่อน แล้วเปลี่ยนหน้าเว็บที่ผู้โจมตีเห็นได้ในคลิกเดียว ย้อนกลับเวอร์ชันเดิมได้เสมอ</p></div><span class="pill" id="dp-mode">-</span></div>
           <p id="dp-error" class="error" role="status"></p>
@@ -335,5 +351,6 @@
   <script src="/static/guide.js"></script>
   <script src="/static/rabbit-pool.js"></script>
   <script src="/static/rabbit-overview.js"></script>
+  <script src="/static/behavior.js"></script>
 </body>
 </html>
