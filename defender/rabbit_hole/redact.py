@@ -101,7 +101,7 @@ def query_shape(query) -> list:
 
 
 # Query parameter names common in web apps and attack tools. Any other name is attacker
-# text and becomes <param>, so nothing typed in a name reaches Jev or MCP.
+# text and becomes <param>, so nothing typed in a name reaches Jev.
 COMMON_PARAMS = frozenset("""
 action admin api_key apikey auth callback category cmd code command debug dir download email exec file
 filename filter format from id include key lang language limit locale login mode name next offset order
@@ -212,7 +212,7 @@ def command_shape(command) -> str:
 # mask() removes text that matches a known pattern (address, email, long token);
 # anything else typed by an attacker would pass. The helpers below go the other
 # way: every output piece is either one of TRAP's own decoy paths or a word from
-# a fixed list in this file, so nothing an attacker typed can reach Jev or MCP.
+# a fixed list in this file, so nothing an attacker typed can reach Jev.
 # ---------------------------------------------------------------------------
 
 # Path segments common in scans and on ordinary sites; kept so Jev can still tell
@@ -238,7 +238,7 @@ HTTP_METHODS = frozenset("GET POST HEAD PUT DELETE OPTIONS PATCH TRACE CONNECT P
 
 
 def path_shape(path, known=frozenset()) -> str:
-    """A web request path as Jev and MCP may see it: one of TRAP's own decoy paths
+    """A web request path as Jev may see it: one of TRAP's own decoy paths
     (``known``) as is, otherwise each segment kept only if it is a common segment,
     a segment of a decoy path, ``..`` or a number (<int>); anything else becomes
     <seg>, or <name>.ext for a common extension. The query string is dropped

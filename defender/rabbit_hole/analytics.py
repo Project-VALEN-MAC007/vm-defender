@@ -109,7 +109,7 @@ def windows(events: list, idle_timeout: int, now: datetime | None = None) -> lis
                     "scenario": event.get("scenario"), "depth": event.get("depth"),
                     "action": event.get("action"), "path": event.get("path") or event.get("command"),
                     # The shell command as typed, kept apart so readers that send data onward
-                    # (Jev, MCP) can reduce it to its shape instead of treating it as a path.
+                    # (Jev) can reduce it to its shape instead of treating it as a path.
                     "command": event.get("command") or None,
                     "clue_from": event.get("clue_from"), "followed_clue": bool(event.get("followed_clue")),
                     "clue_by": event.get("clue_by"), "clue_confidence": event.get("clue_confidence"),
