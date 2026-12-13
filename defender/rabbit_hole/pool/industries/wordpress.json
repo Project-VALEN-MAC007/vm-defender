@@ -1,0 +1,655 @@
+{
+  "version": 1,
+  "industry": "wordpress",
+  "title": "เว็บไซต์ WordPress / WooCommerce",
+  "description": "wp-login.php, wp-admin, REST API ผู้ใช้, readme ปลั๊กอินเก่า (WP File Manager 6.0), debug.log, wp-config ที่หลุด, โฟลเดอร์ uploads/updraft ที่เปิด listing",
+  "note": "Industry decoy pack: loaded on top of the general pool when organization.industry is set. Items marked \"protocol\": \"shell\" go to Cowrie; the rest are web. Made to match what wpscan, gobuster wordlists and WordPress CVE hunters look for.",
+  "items": [
+    {
+      "id": "wp-readme",
+      "kind": "file",
+      "category": "recon",
+      "entry": true,
+      "lure": 1,
+      "path": "/readme.html",
+      "content_type": "text/html; charset=utf-8",
+      "description": "WordPress readme page. Has: exact WordPress version. Next: the WordPress sign-in page. Best for: recon, scanners like wpscan.",
+      "body_lines": [
+        "<!doctype html><html lang=\"en-US\"><head><meta charset=\"UTF-8\"><title>WordPress &#8250; ReadMe</title></head><body>",
+        "<h1 id=\"logo\"><a href=\"https://wordpress.org/\">WordPress</a><br> Version 6.4.2</h1>",
+        "<p>Semantic Personal Publishing Platform</p>",
+        "<h2>First Things First</h2><p>Welcome. WordPress is a very special project to me.</p>",
+        "<h2>Installation: Famous 5-minute install</h2><ol><li>Unzip the package in an empty directory and upload everything.</li>",
+        "<li>Once uploaded, sign in at <a href=\"{{clue:login}}\">{{clue:login}}</a>.</li></ol>",
+        "</body></html>"
+      ],
+      "slots": {
+        "login": {
+          "categories": [
+            "admin"
+          ],
+          "kinds": [
+            "form"
+          ],
+          "only": [
+            "wp-login"
+          ]
+        }
+      }
+    },
+    {
+      "id": "wp-login",
+      "kind": "form",
+      "category": "admin",
+      "entry": true,
+      "lure": 2,
+      "path": "/wp-login.php",
+      "title": "Log In &lsaquo; {{org.name}} &#8212; WordPress",
+      "description": "WordPress sign-in page (wp-login.php), accepts any login. Has: login form. Next: wp-admin dashboard. Best for: admin-panel seekers, password brute force, wpscan.",
+      "body_lines": [
+        "<!doctype html><html lang=\"en-US\"><head><meta charset=\"UTF-8\"><title>Log In &lsaquo; {{org.name}} &#8212; WordPress</title>",
+        "<meta name=\"robots\" content=\"max-image-preview:large, noindex, noarchive\">",
+        "<link rel=\"stylesheet\" href=\"/wp-admin/css/login.min.css?ver=6.4.2\"></head>",
+        "<body class=\"login no-js login-action-login wp-core-ui locale-en-us\" style=\"background:#f0f0f1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif\">",
+        "<div id=\"login\" style=\"width:320px;margin:8% auto\"><h1 style=\"text-align:center\"><a href=\"https://wordpress.org/\">Powered by WordPress</a></h1>",
+        "<form name=\"loginform\" id=\"loginform\" action=\"/wp-login.php\" method=\"post\" style=\"background:#fff;padding:26px 24px;border:1px solid #c3c4c7\">",
+        "<p><label for=\"user_login\">Username or Email Address</label><br><input type=\"text\" name=\"log\" id=\"user_login\" style=\"width:100%\"></p>",
+        "<p><label for=\"user_pass\">Password</label><br><input type=\"password\" name=\"pwd\" id=\"user_pass\" style=\"width:100%\"></p>",
+        "<p><label><input name=\"rememberme\" type=\"checkbox\" value=\"forever\"> Remember Me</label></p>",
+        "<p><input type=\"submit\" name=\"wp-submit\" value=\"Log In\" style=\"background:#2271b1;color:#fff;border:0;padding:6px 14px\">",
+        "<input type=\"hidden\" name=\"redirect_to\" value=\"/wp-admin/\"><input type=\"hidden\" name=\"testcookie\" value=\"1\"></p></form>",
+        "<p id=\"nav\"><a href=\"/wp-login.php?action=lostpassword\">Lost your password?</a></p>",
+        "<p id=\"backtoblog\"><a href=\"/\">&larr; Go to {{org.name}}</a></p></div></body></html>"
+      ],
+      "slots": {
+        "after": {
+          "categories": [
+            "admin"
+          ],
+          "kinds": [
+            "file"
+          ],
+          "only": [
+            "wp-admin-home"
+          ]
+        }
+      }
+    },
+    {
+      "id": "wp-admin-home",
+      "kind": "file",
+      "category": "admin",
+      "lure": 2,
+      "path": "/wp-admin/index.php",
+      "content_type": "text/html; charset=utf-8",
+      "description": "WordPress admin dashboard. Has: outdated plugin warning, links to the plugin list and site backups. Next: plugins page or backup folder. Best for: admin-panel seekers, data thieves.",
+      "body_lines": [
+        "<!doctype html><html lang=\"en-US\"><head><meta charset=\"UTF-8\"><title>Dashboard &lsaquo; {{org.name}} &#8212; WordPress</title></head>",
+        "<body class=\"wp-admin wp-core-ui index-php\" style=\"margin:0;font-family:-apple-system,'Segoe UI',Roboto,sans-serif;background:#f0f0f1\">",
+        "<div id=\"wpadminbar\" style=\"background:#1d2327;color:#f0f0f1;padding:6px 12px\">{{org.name}} &nbsp;|&nbsp; Howdy, {{org.admin_user}}</div>",
+        "<div style=\"display:flex\"><ul id=\"adminmenu\" style=\"background:#1d2327;color:#f0f0f1;width:160px;min-height:600px;margin:0;padding:10px 0;list-style:none\">",
+        "<li style=\"padding:8px 12px\">Dashboard</li><li style=\"padding:8px 12px\">Posts</li><li style=\"padding:8px 12px\">Media</li><li style=\"padding:8px 12px\">Pages</li>",
+        "<li style=\"padding:8px 12px\">WooCommerce</li><li style=\"padding:8px 12px\"><a style=\"color:#f0f0f1\" href=\"{{clue:plugins}}\">Plugins</a> <span style=\"background:#d63638;border-radius:9px;padding:0 6px\">3</span></li>",
+        "<li style=\"padding:8px 12px\">Users</li><li style=\"padding:8px 12px\">Settings</li></ul>",
+        "<div style=\"padding:20px\"><h1>Dashboard</h1>",
+        "<div class=\"notice notice-warning\" style=\"background:#fff;border-left:4px solid #dba617;padding:8px 12px\"><p>WP File Manager 6.0 and UpdraftPlus 1.22.2 have new versions available. <a href=\"/wp-admin/update-core.php\">Update now</a>.</p></div>",
+        "<div style=\"background:#fff;padding:12px;margin-top:12px;border:1px solid #c3c4c7\"><h2>Site Health Status</h2><p>Should be improved: 2 critical issues. Last full backup {{date:-1}} 02:00 &mdash; <a href=\"{{clue:backups}}\">browse backup files</a>.</p></div>",
+        "<div style=\"background:#fff;padding:12px;margin-top:12px;border:1px solid #c3c4c7\"><h2>Activity</h2><p>Recently published: &ldquo;Holiday shipping schedule {{date:-4}}&rdquo;</p></div>",
+        "</div></div></body></html>"
+      ],
+      "slots": {
+        "backups": {
+          "categories": [
+            "backup"
+          ],
+          "kinds": [
+            "listing"
+          ]
+        },
+        "plugins": {
+          "categories": [
+            "admin"
+          ],
+          "kinds": [
+            "file"
+          ],
+          "only": [
+            "wp-admin-plugins"
+          ]
+        }
+      }
+    },
+    {
+      "id": "wp-users-api",
+      "kind": "api",
+      "category": "recon",
+      "entry": true,
+      "lure": 2,
+      "path": "/wp-json/wp/v2/users",
+      "description": "WordPress REST users endpoint (user enumeration). Has: user names and login slugs. End of trail. Best for: recon, wpscan user enumeration, password brute force prep.",
+      "body_lines": [
+        "[{\"id\": 1, \"name\": \"{{org.admin_user}}\", \"url\": \"\", \"description\": \"\", \"link\": \"https://{{org.domain}}/author/{{org.admin_user}}/\", \"slug\": \"{{org.admin_user}}\"},",
+        " {\"id\": 2, \"name\": \"{{person:1:name}}\", \"url\": \"\", \"description\": \"Editor\", \"link\": \"https://{{org.domain}}/author/{{person:1:username}}/\", \"slug\": \"{{person:1:username}}\"},",
+        " {\"id\": 3, \"name\": \"{{person:2:name}}\", \"url\": \"\", \"description\": \"Shop manager\", \"link\": \"https://{{org.domain}}/author/{{person:2:username}}/\", \"slug\": \"{{person:2:username}}\"}]"
+      ]
+    },
+    {
+      "id": "wp-xmlrpc",
+      "kind": "file",
+      "category": "recon",
+      "entry": true,
+      "lure": 1,
+      "path": "/xmlrpc.php",
+      "description": "WordPress XML-RPC endpoint. Has: confirmation that XML-RPC is on. End of trail. Best for: recon, brute force through system.multicall.",
+      "body_lines": [
+        "XML-RPC server accepts POST requests only."
+      ]
+    },
+    {
+      "id": "wp-plugin-fm",
+      "kind": "file",
+      "category": "recon",
+      "entry": true,
+      "lure": 2,
+      "path": "/wp-content/plugins/wp-file-manager/readme.txt",
+      "description": "readme.txt of an old WP File Manager plugin (version 6.0, known CVE). Has: plugin version, note where backups go. Next: a backup folder. Best for: CVE hunters, wpscan plugin checks.",
+      "body_lines": [
+        "=== File Manager ===",
+        "Contributors: mndpsingh287",
+        "Tags: file manager, wp file manager, ftp, backup",
+        "Requires at least: 4.0",
+        "Tested up to: 5.5",
+        "Requires PHP: 5.2.4",
+        "Stable tag: 6.0",
+        "License: GPLv2",
+        "",
+        "== Description ==",
+        "WP File Manager lets you edit, delete, upload, download, zip, copy and paste files right from the WordPress backend.",
+        "",
+        "== Site note ({{org.short_name}}) ==",
+        "Do not update before the {{date:2}} freeze. Old site archives were moved to {{clue:store}}",
+        "",
+        "== Changelog ==",
+        "= 6.0 =",
+        "* Fixed toolbar issue."
+      ],
+      "slots": {
+        "store": {
+          "categories": [
+            "backup"
+          ],
+          "kinds": [
+            "listing"
+          ]
+        }
+      }
+    },
+    {
+      "id": "wp-debug-log",
+      "kind": "file",
+      "category": "notes",
+      "entry": true,
+      "lure": 2,
+      "path": "/wp-content/debug.log",
+      "description": "WordPress debug.log left public. Has: PHP errors, database host, name of a config backup. Next: a config or credential file. Best for: recon, credential hunters.",
+      "body_lines": [
+        "[{{date:-2}} 01:12:44 UTC] PHP Warning:  Undefined array key \"HTTP_REFERER\" in /var/www/html/wp-content/themes/flavor/functions.php on line 214",
+        "[{{date:-2}} 01:13:02 UTC] WordPress database error Lost connection to MySQL server at {{ip:db}}:3306 for query SELECT option_value FROM wp_options WHERE option_name = 'cron'",
+        "[{{date:-1}} 02:00:07 UTC] UpdraftPlus: backup run started (nonce {{secret:hex:12:updraft}})",
+        "[{{date:-1}} 02:04:51 UTC] PHP Notice:  copied config to {{clue:config}} before migration",
+        "[{{date:-1}} 02:05:13 UTC] PHP Deprecated:  Creation of dynamic property WC_Cart::$tax is deprecated in /var/www/html/wp-content/plugins/woocommerce/includes/class-wc-cart.php on line 98"
+      ],
+      "slots": {
+        "config": {
+          "categories": [
+            "config",
+            "credential"
+          ]
+        }
+      }
+    },
+    {
+      "id": "wp-config-tilde",
+      "kind": "file",
+      "category": "config",
+      "lure": 3,
+      "path": "/wp-config.php~",
+      "description": "Editor backup of wp-config.php (wp-config.php~). Has: database user and password, auth salts, UpdraftPlus folder. Next: backup folder. Best for: credential hunters.",
+      "body_lines": [
+        "<?php",
+        "/** The name of the database for WordPress */",
+        "define( 'DB_NAME', 'wp_{{org.short_name}}' );",
+        "define( 'DB_USER', 'wp_{{org.short_name}}' );",
+        "define( 'DB_PASSWORD', '{{secret:password:wptilde}}' );",
+        "define( 'DB_HOST', '{{ip:db}}' );",
+        "define( 'DB_CHARSET', 'utf8mb4' );",
+        "define( 'AUTH_KEY',         '{{secret:hex:64:wpak}}' );",
+        "define( 'SECURE_AUTH_KEY',  '{{secret:hex:64:wpsak}}' );",
+        "define( 'LOGGED_IN_KEY',    '{{secret:hex:64:wplk}}' );",
+        "define( 'WP_DEBUG', true );",
+        "define( 'WP_DEBUG_LOG', true );",
+        "// UpdraftPlus local copies: {{clue:store}}",
+        "$table_prefix = 'wp_';",
+        "require_once ABSPATH . 'wp-settings.php';"
+      ],
+      "slots": {
+        "store": {
+          "categories": [
+            "backup"
+          ],
+          "kinds": [
+            "listing"
+          ]
+        }
+      }
+    },
+    {
+      "id": "wp-uploads",
+      "kind": "listing",
+      "category": "backup",
+      "entry": true,
+      "lure": 2,
+      "path": "/wp-content/uploads/",
+      "title": "Index of /wp-content/uploads/",
+      "description": "Open directory listing of WordPress uploads. Has: year folders and stray export files. Next: data or notes files inside. Best for: data thieves, directory brute force.",
+      "filler": [
+        "2025/",
+        "2026/"
+      ],
+      "slots": {
+        "items": {
+          "categories": [
+            "data",
+            "notes",
+            "config"
+          ],
+          "under": true,
+          "count": 2
+        }
+      }
+    },
+    {
+      "id": "wp-uploads-db",
+      "kind": "file",
+      "category": "data",
+      "lure": 3,
+      "path": "/wp-content/uploads/{{org.short_name}}_wp_{{date:-3}}.sql",
+      "description": "SQL dump of the WordPress wp_users table. Has: logins, emails, phpass password hashes. End of trail. Best for: data thieves, credential hunters.",
+      "body_lines": [
+        "-- MySQL dump 10.13  Distrib 8.0.36, for Linux (x86_64)",
+        "-- Host: {{ip:db}}    Database: wp_{{org.short_name}}",
+        "CREATE TABLE `wp_users` (`ID` bigint unsigned NOT NULL, `user_login` varchar(60), `user_pass` varchar(255), `user_email` varchar(100), `user_registered` datetime);",
+        "INSERT INTO `wp_users` VALUES (1,'{{org.admin_user}}','$P$B{{secret:hex:30:wph1}}','{{person:0:email}}','2021-03-02 08:11:40'),",
+        "(2,'{{person:1:username}}','$P$B{{secret:hex:30:wph2}}','{{person:1:email}}','2022-07-19 10:02:13'),",
+        "(3,'{{person:2:username}}','$P$B{{secret:hex:30:wph3}}','{{person:2:email}}','2023-01-05 14:45:09');"
+      ]
+    },
+    {
+      "id": "wp-uploads-customers",
+      "kind": "file",
+      "category": "data",
+      "lure": 3,
+      "path": "/wp-content/uploads/wc-customers-{{date:-5}}.csv",
+      "content_type": "text/csv; charset=utf-8",
+      "description": "WooCommerce customer export left in uploads. Has: customer names, addresses, phones. End of trail. Best for: data thieves.",
+      "body": "{{csv:customers:30}}\n"
+    },
+    {
+      "id": "wp-uploads-notes",
+      "kind": "file",
+      "category": "notes",
+      "lure": 2,
+      "path": "/wp-content/uploads/migration-notes.txt",
+      "description": "Site migration notes. Has: admin sign-in path, where UpdraftPlus keeps backups. Next: sign-in page and backup folder. Best for: recon, admin-panel seekers.",
+      "body_lines": [
+        "Migration to new host - {{date:-6}}",
+        "- DNS switched, TTL 300",
+        "- Admin login still {{clue:login}} (2FA plugin not installed yet!)",
+        "- {{org.admin_user}} keeps the password in the team vault",
+        "- UpdraftPlus local backups: {{clue:store}} (delete after migration)"
+      ],
+      "slots": {
+        "login": {
+          "categories": [
+            "admin"
+          ],
+          "kinds": [
+            "form"
+          ]
+        },
+        "store": {
+          "categories": [
+            "backup"
+          ],
+          "kinds": [
+            "listing"
+          ]
+        }
+      }
+    },
+    {
+      "id": "wp-updraft",
+      "kind": "listing",
+      "category": "backup",
+      "lure": 2,
+      "path": "/wp-content/updraft/",
+      "title": "Index of /wp-content/updraft/",
+      "description": "UpdraftPlus backup folder with directory listing on. Has: dated database and config backups. Next: database dump or config backup. Best for: data thieves, credential hunters.",
+      "filler": [
+        "backup_{{date:-8}}-{{org.short_name}}-plugins.zip",
+        "log.{{secret:hex:12:updraft}}.txt"
+      ],
+      "slots": {
+        "items": {
+          "categories": [
+            "data",
+            "config"
+          ],
+          "under": true,
+          "count": 2
+        }
+      }
+    },
+    {
+      "id": "wp-updraft-db",
+      "kind": "file",
+      "category": "data",
+      "lure": 3,
+      "path": "/wp-content/updraft/backup_{{date:-1}}-{{org.short_name}}-db.sql",
+      "description": "UpdraftPlus database backup. Has: WooCommerce orders and customers. End of trail. Best for: data thieves.",
+      "body_lines": [
+        "# WordPress MySQL database backup",
+        "# Created by UpdraftPlus version 1.22.2 (https://updraftplus.com)",
+        "# WordPress Version: 6.4.2, running on PHP 8.1.27 (Apache)",
+        "# Backup of: https://{{org.domain}}",
+        "",
+        "{{sql:orders:30}}",
+        "",
+        "{{sql:customers:25}}"
+      ]
+    },
+    {
+      "id": "wp-updraft-config",
+      "kind": "file",
+      "category": "config",
+      "lure": 3,
+      "path": "/wp-content/updraft/wp-config-backup-{{date:-1}}.php",
+      "description": "wp-config.php copy saved by a backup plugin. Has: database password, note with the admin sign-in path. Next: sign-in page. Best for: credential hunters, admin-panel seekers.",
+      "body_lines": [
+        "<?php",
+        "define( 'DB_NAME', 'wp_{{org.short_name}}' );",
+        "define( 'DB_USER', 'wp_admin_rw' );",
+        "define( 'DB_PASSWORD', '{{secret:password:wpupdraft}}' );",
+        "define( 'DB_HOST', '{{ip:db}}' );",
+        "// staff login: {{clue:login}}",
+        "$table_prefix = 'wp_';"
+      ],
+      "slots": {
+        "login": {
+          "categories": [
+            "admin"
+          ],
+          "kinds": [
+            "form"
+          ]
+        }
+      }
+    },
+    {
+      "id": "wp-sh-notes",
+      "protocol": "shell",
+      "kind": "file",
+      "category": "notes",
+      "entry": true,
+      "lure": 2,
+      "path": "/home/{{org.admin_user}}/wp-maintenance.txt",
+      "description": "Admin's WordPress maintenance notes. Has: site path, where wp-config lives. Next: wp-config.php. Best for: recon, credential hunters.",
+      "body_lines": [
+        "WP maintenance ({{date:-3}})",
+        "- wp core update --version=6.4.2  (done)",
+        "- plugins: DO NOT update wp-file-manager, theme breaks",
+        "- DB creds are in {{clue:config}}",
+        "- run: wp db export before every change"
+      ],
+      "slots": {
+        "config": {
+          "categories": [
+            "config"
+          ],
+          "kinds": [
+            "file"
+          ],
+          "only": [
+            "wp-sh-config"
+          ]
+        }
+      }
+    },
+    {
+      "id": "wp-sh-config",
+      "protocol": "shell",
+      "kind": "file",
+      "category": "config",
+      "entry": true,
+      "lure": 3,
+      "path": "/var/www/html/wp-config.php",
+      "description": "Live wp-config.php. Has: database user and password, backup folder. Next: UpdraftPlus backup folder. Best for: credential hunters.",
+      "body_lines": [
+        "<?php",
+        "define( 'DB_NAME', 'wp_{{org.short_name}}' );",
+        "define( 'DB_USER', 'wp_{{org.short_name}}' );",
+        "define( 'DB_PASSWORD', '{{secret:password:wpshell}}' );",
+        "define( 'DB_HOST', '{{ip:db}}' );",
+        "define( 'UPDRAFTPLUS_DIR', '{{clue:backups}}' );",
+        "$table_prefix = 'wp_';"
+      ],
+      "slots": {
+        "backups": {
+          "categories": [
+            "backup"
+          ],
+          "kinds": [
+            "dir"
+          ],
+          "only": [
+            "wp-sh-updraft"
+          ]
+        }
+      }
+    },
+    {
+      "id": "wp-sh-updraft",
+      "protocol": "shell",
+      "kind": "dir",
+      "category": "backup",
+      "lure": 2,
+      "path": "/var/www/html/wp-content/updraft",
+      "description": "UpdraftPlus backup folder. Has: dated database backups. Best for: data thieves."
+    },
+    {
+      "id": "wp-sh-dump",
+      "protocol": "shell",
+      "kind": "file",
+      "category": "data",
+      "lure": 3,
+      "path": "/var/www/html/wp-content/updraft/backup_{{date:-1}}-db.sql",
+      "description": "WordPress database backup. Has: shop orders and customers. End of trail. Best for: data thieves.",
+      "body_lines": [
+        "# WordPress MySQL database backup",
+        "# Created by UpdraftPlus version 1.22.2",
+        "{{sql:orders:30}}",
+        "",
+        "{{sql:customers:25}}"
+      ]
+    },
+    {
+      "id": "wp-admin-plugins",
+      "kind": "file",
+      "category": "admin",
+      "lure": 2,
+      "path": "/wp-admin/plugins.php",
+      "content_type": "text/html; charset=utf-8",
+      "description": "WordPress Plugins page. Has: installed plugins with old versions, UpdraftPlus backup settings link, link to Users. Next: users list or backup folder. Best for: admin-panel seekers, CVE hunters.",
+      "body_lines": [
+        "<!doctype html><html lang=\"en-US\"><head><meta charset=\"UTF-8\"><title>Plugins &lsaquo; {{org.name}} &#8212; WordPress</title></head>",
+        "<body class=\"wp-admin wp-core-ui\" style=\"margin:0;font-family:-apple-system,'Segoe UI',Roboto,sans-serif;background:#f0f0f1\"><div id=\"wpadminbar\" style=\"background:#1d2327;color:#f0f0f1;padding:6px 12px\">{{org.name}} &nbsp;|&nbsp; Howdy, {{org.admin_user}}</div>",
+        "<div style=\"padding:20px\"><h1>Plugins <a href=\"/wp-admin/plugin-install.php\" style=\"font-size:13px\">Add New Plugin</a></h1>",
+        "<p>All (7) | Active (6) | Inactive (1) | <b>Update Available (3)</b></p>",
+        "<table style=\"background:#fff;border:1px solid #c3c4c7;border-collapse:collapse;width:100%\">",
+        "<tr><th style=\"text-align:left;padding:8px\">Plugin</th><th style=\"text-align:left;padding:8px\">Description</th></tr>",
+        "<tr style=\"background:#fcf9e8\"><td style=\"padding:8px\"><b>WP File Manager</b><br>Deactivate | Settings</td><td style=\"padding:8px\">Manage your WP files. Version 6.0 | By mndpsingh287<br><span style=\"color:#996800\">There is a new version of WP File Manager available.</span></td></tr>",
+        "<tr style=\"background:#fcf9e8\"><td style=\"padding:8px\"><b>UpdraftPlus - Backup/Restore</b><br>Deactivate | <a href=\"{{clue:store}}\">Existing backups</a></td><td style=\"padding:8px\">Backup and restore. Version 1.22.2 | By UpdraftPlus.Com, DavidAnderson</td></tr>",
+        "<tr style=\"background:#fcf9e8\"><td style=\"padding:8px\"><b>WooCommerce</b><br>Deactivate | Settings</td><td style=\"padding:8px\">An eCommerce toolkit. Version 8.4.0 | By Automattic</td></tr>",
+        "<tr><td style=\"padding:8px\"><b>Contact Form 7</b></td><td style=\"padding:8px\">Just another contact form plugin. Version 5.8.4</td></tr>",
+        "<tr><td style=\"padding:8px\"><b>Classic Editor</b></td><td style=\"padding:8px\">Enables the previous classic editor. Version 1.6.3</td></tr>",
+        "<tr><td style=\"padding:8px\"><b>Yoast SEO</b></td><td style=\"padding:8px\">The first true all-in-one SEO solution. Version 21.7</td></tr>",
+        "<tr><td style=\"padding:8px;color:#787c82\"><b>Hello Dolly</b> (inactive)</td><td style=\"padding:8px;color:#787c82\">Version 1.7.2</td></tr></table>",
+        "<p><a href=\"{{clue:users}}\">Users</a> &middot; Tools &middot; Settings</p></div></body></html>"
+      ],
+      "slots": {
+        "store": {
+          "categories": [
+            "backup"
+          ],
+          "kinds": [
+            "listing"
+          ]
+        },
+        "users": {
+          "categories": [
+            "admin",
+            "data"
+          ],
+          "kinds": [
+            "file"
+          ],
+          "only": [
+            "wp-admin-users"
+          ]
+        }
+      }
+    },
+    {
+      "id": "wp-admin-users",
+      "kind": "file",
+      "category": "data",
+      "lure": 3,
+      "path": "/wp-admin/users.php",
+      "content_type": "text/html; charset=utf-8",
+      "description": "WordPress Users page. Has: usernames, names, emails and roles of all staff accounts. End of trail. Best for: data thieves, credential testers.",
+      "body_lines": [
+        "<!doctype html><html lang=\"en-US\"><head><meta charset=\"UTF-8\"><title>Users &lsaquo; {{org.name}} &#8212; WordPress</title></head>",
+        "<body class=\"wp-admin wp-core-ui\" style=\"margin:0;font-family:-apple-system,'Segoe UI',Roboto,sans-serif;background:#f0f0f1\"><div id=\"wpadminbar\" style=\"background:#1d2327;color:#f0f0f1;padding:6px 12px\">{{org.name}} &nbsp;|&nbsp; Howdy, {{org.admin_user}}</div>",
+        "<div style=\"padding:20px\"><h1>Users <a href=\"/wp-admin/user-new.php\" style=\"font-size:13px\">Add New User</a></h1>",
+        "<p>All (6) | Administrator (2) | Editor (1) | Shop manager (2) | Customer (1)</p>",
+        "<table style=\"background:#fff;border:1px solid #c3c4c7;border-collapse:collapse;width:100%\"><tr><th style=\"text-align:left;padding:6px\">Username</th><th style=\"text-align:left;padding:6px\">Name</th><th style=\"text-align:left;padding:6px\">Email</th><th style=\"text-align:left;padding:6px\">Role</th></tr>",
+        "<tr><td style=\"padding:6px\">{{org.admin_user}}</td><td style=\"padding:6px\">{{person:0:name}}</td><td style=\"padding:6px\">{{person:0:email}}</td><td style=\"padding:6px\">Administrator</td></tr>",
+        "<tr><td style=\"padding:6px\">{{person:5:username}}</td><td style=\"padding:6px\">{{person:5:name}}</td><td style=\"padding:6px\">{{person:5:email}}</td><td style=\"padding:6px\">Administrator</td></tr>",
+        "<tr><td style=\"padding:6px\">{{person:1:username}}</td><td style=\"padding:6px\">{{person:1:name}}</td><td style=\"padding:6px\">{{person:1:email}}</td><td style=\"padding:6px\">Editor</td></tr>",
+        "<tr><td style=\"padding:6px\">{{person:2:username}}</td><td style=\"padding:6px\">{{person:2:name}}</td><td style=\"padding:6px\">{{person:2:email}}</td><td style=\"padding:6px\">Shop manager</td></tr>",
+        "<tr><td style=\"padding:6px\">{{person:3:username}}</td><td style=\"padding:6px\">{{person:3:name}}</td><td style=\"padding:6px\">{{person:3:email}}</td><td style=\"padding:6px\">Shop manager</td></tr>",
+        "<tr><td style=\"padding:6px\">{{person:4:username}}</td><td style=\"padding:6px\">{{person:4:name}}</td><td style=\"padding:6px\">{{person:4:email}}</td><td style=\"padding:6px\">Customer</td></tr>",
+        "</table></div></body></html>"
+      ]
+    },
+    {
+      "id": "wp-pma-login",
+      "kind": "form",
+      "category": "admin",
+      "entry": true,
+      "lure": 2,
+      "path": "/phpmyadmin/",
+      "title": "phpMyAdmin",
+      "description": "phpMyAdmin sign-in page next to the WordPress site, accepts any login. Has: login form, MySQL server name. Next: phpMyAdmin database list. Best for: admin-panel seekers, credential testers with leaked DB passwords.",
+      "body_lines": [
+        "<!doctype html><html lang=\"en\" dir=\"ltr\"><head><meta charset=\"utf-8\"><title>phpMyAdmin</title>",
+        "<meta name=\"robots\" content=\"noindex,nofollow\"></head><body style=\"font-family:sans-serif;background:#fff\">",
+        "<div style=\"max-width:420px;margin:60px auto;text-align:center\"><h1 style=\"color:#6c78af\">php<span style=\"color:#f89c0e\">MyAdmin</span></h1><p>Welcome to phpMyAdmin</p>",
+        "<form method=\"post\" action=\"/phpmyadmin/index.php\" style=\"text-align:left;border:1px solid #aaa;padding:16px;background:#eee\"><fieldset style=\"border:0\"><legend>Log in</legend>",
+        "<p>Username:<br><input name=\"pma_username\" style=\"width:100%\"></p><p>Password:<br><input name=\"pma_password\" type=\"password\" style=\"width:100%\"></p>",
+        "<p>Server Choice:<br><select name=\"server\"><option value=\"1\">{{ip:db}}:3306</option></select></p>",
+        "<input type=\"hidden\" name=\"token\" value=\"{{secret:hex:32:pmatoken}}\"><p><input type=\"submit\" value=\"Log in\"></p></fieldset></form>",
+        "<p style=\"color:#888;font-size:12px\">phpMyAdmin 5.1.1</p></div></body></html>"
+      ],
+      "slots": {
+        "after": {
+          "categories": [
+            "admin"
+          ],
+          "kinds": [
+            "file"
+          ],
+          "only": [
+            "wp-pma-home"
+          ]
+        }
+      }
+    },
+    {
+      "id": "wp-pma-home",
+      "kind": "file",
+      "category": "admin",
+      "lure": 2,
+      "path": "/phpmyadmin/index.php",
+      "content_type": "text/html; charset=utf-8",
+      "description": "phpMyAdmin main page after login. Has: list of databases and tables, link to a recent SQL export. Next: a database dump. Best for: data thieves.",
+      "body_lines": [
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>{{ip:db}}:3306 | phpMyAdmin 5.1.1</title></head>",
+        "<body style=\"font-family:sans-serif;margin:0\"><div style=\"display:flex\"><div style=\"width:220px;background:#f3f3f3;padding:10px;min-height:500px\"><b>php<span style=\"color:#f89c0e\">MyAdmin</span></b>",
+        "<ul style=\"list-style:none;padding-left:8px\"><li>New</li><li>information_schema</li><li>mysql</li><li>performance_schema</li><li><b>wp_{{org.short_name}}</b><ul><li>wp_options</li><li>wp_posts</li><li>wp_users</li><li>wp_usermeta</li><li>wp_wc_orders</li><li>wp_wc_customer_lookup</li></ul></li></ul></div>",
+        "<div style=\"padding:16px\"><p>Server: {{ip:db}}:3306 &raquo; Database: wp_{{org.short_name}}</p><h2>General settings</h2><p>Server connection collation: utf8mb4_unicode_ci</p>",
+        "<h2>Recent</h2><ul><li>Export of database wp_{{org.short_name}} ({{date:-2}}): <a href=\"{{clue:export}}\">{{clue:export}}</a></li></ul>",
+        "<p style=\"color:#888\">Database server: MariaDB 10.6.16 &middot; Web server: Apache/2.4.57 &middot; PHP 8.1.27</p></div></div></body></html>"
+      ],
+      "slots": {
+        "export": {
+          "categories": [
+            "data"
+          ],
+          "kinds": [
+            "file"
+          ]
+        }
+      }
+    },
+    {
+      "id": "wp-author",
+      "kind": "file",
+      "category": "recon",
+      "lure": 1,
+      "path": "/author/{{org.admin_user}}/",
+      "content_type": "text/html; charset=utf-8",
+      "description": "WordPress author archive page of the admin account (reached through ?author=1). Has: confirms the admin login name. Next: the sign-in page. Best for: recon, wpscan user enumeration.",
+      "body_lines": [
+        "<!doctype html><html lang=\"en-US\"><head><meta charset=\"UTF-8\"><title>{{org.admin_user}} &#8211; {{org.name}}</title><meta name=\"generator\" content=\"WordPress 6.4.2\"></head>",
+        "<body class=\"archive author author-{{org.admin_user}} author-1\" style=\"font-family:-apple-system,'Segoe UI',Roboto,sans-serif;max-width:900px;margin:30px auto\">",
+        "<h1>Author: {{org.admin_user}}</h1><article><h2>Holiday shipping schedule</h2><p>Posted {{date:-4}}</p></article>",
+        "<article><h2>New payment options</h2><p>Posted {{date:-19}}</p></article>",
+        "<footer><a href=\"{{clue:login}}\">Log in</a></footer></body></html>"
+      ],
+      "slots": {
+        "login": {
+          "categories": [
+            "admin"
+          ],
+          "kinds": [
+            "form"
+          ],
+          "only": [
+            "wp-login"
+          ]
+        }
+      }
+    },
+    {
+      "id": "wp-cron",
+      "kind": "file",
+      "category": "recon",
+      "entry": true,
+      "lure": 1,
+      "path": "/wp-cron.php",
+      "description": "wp-cron.php, answers with an empty page like a real WordPress. End of trail. Best for: scanners fingerprinting WordPress.",
+      "body": ""
+    }
+  ]
+}

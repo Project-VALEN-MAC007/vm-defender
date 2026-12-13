@@ -23,7 +23,7 @@ import urllib.request
 import threading
 import time
 from typing import Callable
-from urllib.parse import parse_qsl, unquote, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
 from .config import RabbitConfig, load
 from . import knobs as knobs_mod
@@ -288,6 +288,10 @@ class WebEngine:
             return self._page(NOT_ALLOWED, out, 405)
         if len(body) > MAX_BODY:
             return self._page(TOO_LARGE, out, 413)
+        wordpress = self._wordpress_redirect(path, event.get("query") or "", out)
+        if wordpress is not None:
+            event["action"] = "redirect"
+            return wordpress
         if path == "/" and not self.upstream:
             event["action"] = "open_page"
             out["Content-Type"] = "text/html; charset=utf-8"
@@ -569,11 +573,62 @@ class WebEngine:
     def _landing(self) -> str:
         org = self.config.organization
         name = escape(str(org.get("name")))
+        if org.get("industry") == "wordpress":
+            return self._wordpress_landing(name, escape(str(org.get("domain"))))
         return ("<!doctype html><html><head><meta charset=\"utf-8\"><title>" + name +
                 "</title></head><body style=\"font-family:sans-serif;max-width:720px;margin:60px auto\">"
                 "<h1>" + name + "</h1><p>Customer portal is under scheduled maintenance. "
                 "Please try again later.</p><p style=\"color:#888\">&copy; " +
                 str(datetime.now().year) + " " + escape(str(org.get("domain"))) + "</p></body></html>")
+
+    def _wordpress_redirect(self, path: str, query: str, out: dict) -> tuple | None:
+        """Two redirects every real WordPress does, which wpscan and gobuster rely on:
+        ``/?author=1`` -> the admin's author page, ``/wp-admin/`` -> the sign-in page."""
+        org = self.config.organization
+        if org.get("industry") != "wordpress" or not self.config.enabled or self.pool is None:
+            return None
+        if path == "/" and re.fullmatch(r"author=0*1(&.*)?", query):
+            location = f"/author/{org.get('admin_user')}/"
+        elif path in {"/wp-admin", "/wp-admin/"}:
+            location = "/wp-login.php?redirect_to=" + quote(f"https://{org.get('domain')}/wp-admin/", safe="") + "&reauth=1"
+        else:
+            return None
+        out["Location"] = location
+        out["X-Redirect-By"] = "WordPress"
+        return self._page(NOT_FOUND.replace("404 Not Found", "302 Found"), out, 302)
+
+    @staticmethod
+    def _wordpress_landing(name: str, domain: str) -> str:
+        """Home page of the WordPress pack: the same tell-tale markup wpscan and
+        Wappalyzer look for (generator tag, REST/xmlrpc links, wp-content paths)."""
+        year = str(datetime.now().year)
+        return (
+            "<!doctype html><html lang=\"en-US\"><head><meta charset=\"UTF-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+            "<title>" + name + " &#8211; Online store</title>"
+            "<meta name=\"generator\" content=\"WordPress 6.4.2\">"
+            "<meta name=\"generator\" content=\"WooCommerce 8.4.0\">"
+            "<link rel=\"https://api.w.org/\" href=\"https://" + domain + "/wp-json/\">"
+            "<link rel=\"EditURI\" type=\"application/rsd+xml\" title=\"RSD\" href=\"https://" + domain +
+            "/xmlrpc.php?rsd\">"
+            "<link rel=\"stylesheet\" href=\"/wp-content/themes/flavor/style.css?ver=2.3.1\">"
+            "<link rel=\"stylesheet\" href=\"/wp-content/plugins/woocommerce/assets/css/woocommerce.css?ver=8.4.0\">"
+            "</head><body class=\"home blog wp-theme-flavor woocommerce-js\" "
+            "style=\"margin:0;font-family:-apple-system,'Segoe UI',Roboto,sans-serif;color:#1e1e1e\">"
+            "<header style=\"background:#1e1e1e;color:#fff;padding:18px 32px\"><b style=\"font-size:22px\">" + name +
+            "</b><nav style=\"float:right\"><a style=\"color:#fff;margin-left:18px\" href=\"/\">Home</a>"
+            "<a style=\"color:#fff;margin-left:18px\" href=\"/?post_type=product\">Shop</a>"
+            "<a style=\"color:#fff;margin-left:18px\" href=\"/?page_id=7\">Track order</a>"
+            "<a style=\"color:#fff;margin-left:18px\" href=\"/?page_id=2\">Contact</a></nav></header>"
+            "<main style=\"max-width:960px;margin:32px auto;padding:0 16px\">"
+            "<article class=\"post-41 post type-post status-publish\"><h2>Holiday shipping schedule</h2>"
+            "<p style=\"color:#757575\">Posted by admin &middot; " + year + "</p>"
+            "<p>Orders placed after the 20th will ship in the new year. Thank you for shopping with us.</p></article>"
+            "<article class=\"post-38 post type-post status-publish\"><h2>New payment options</h2>"
+            "<p>We now accept PromptPay and all major cards at checkout.</p></article></main>"
+            "<footer style=\"border-top:1px solid #ddd;padding:18px 32px;color:#757575\">&copy; " + year + " " +
+            domain + " &middot; Proudly powered by WordPress &middot; <a href=\"/wp-login.php\">Log in</a></footer>"
+            "<script src=\"/wp-includes/js/jquery/jquery.min.js?ver=3.7.1\"></script></body></html>")
 
 
 def _int(value) -> int | None:
