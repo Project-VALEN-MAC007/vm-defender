@@ -35,6 +35,11 @@ def main(argv=None) -> int:
     parser.add_argument("--state-dir", default="/var/lib/trap/cowrie", help="manifest and fs.pickle backups")
     parser.add_argument("--restart-cmd", default="", help="command that restarts Cowrie after a change")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--os-pretty", default=None,
+                        help="cowrie-install: release name of the real server (lsb_release -ds), e.g. 'Ubuntu 24.04.1 LTS'")
+    parser.add_argument("--kernel", default=None, help="cowrie-install: uname -r of the real server")
+    parser.add_argument("--no-identity", action="store_true",
+                        help="cowrie-install: keep Cowrie's own MOTD and /etc release files")
     parser.add_argument("--decisions", help="Decision Engine decisions.jsonl (plan)")
     parser.add_argument("--eve", action="append", default=[], help="Suricata eve.json, repeatable (plan)")
     parser.add_argument("--web-log", action="append", default=[], help="synced rabbit-hole-web.jsonl (plan)")
@@ -77,7 +82,9 @@ def main(argv=None) -> int:
             print("--fs-pickle and --honeyfs are required", file=sys.stderr)
             return 2
         from .cowrie_install import install, restart
-        result = install(config, Path(args.fs_pickle), Path(args.honeyfs), Path(args.state_dir), args.force)
+        identity = None if args.no_identity else {"pretty": args.os_pretty, "kernel": args.kernel}
+        result = install(config, Path(args.fs_pickle), Path(args.honeyfs), Path(args.state_dir), args.force,
+                         identity=identity)
         if result["changed"]:
             result["restarted"] = restart(args.restart_cmd)
         print(json.dumps(result, ensure_ascii=False))

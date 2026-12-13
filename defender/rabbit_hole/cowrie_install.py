@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import time
 
+from .cowrie_identity import DEFAULT_KERNEL, DEFAULT_PRETTY
 from .shell import render_files, shell_pool_bundle
 
 # Field and type numbers of a Cowrie filesystem node (cowrie/shell/fs.py).
@@ -75,9 +76,20 @@ def _remove(root: list, path: str) -> None:
     parent[A_CONTENTS] = [item for item in parent[A_CONTENTS] if item[A_NAME] != posixpath.basename(path)]
 
 
-def install(config, fs_pickle: Path, honeyfs: Path, state_dir: Path, force: bool = False) -> dict:
+def install(config, fs_pickle: Path, honeyfs: Path, state_dir: Path, force: bool = False,
+            identity: dict | None = None) -> dict:
+    """``identity`` = {"pretty": "Ubuntu 24.04.1 LTS", "kernel": "6.8.0-51-generic"} also writes the
+    Ubuntu MOTD, /etc release files and a root history (cowrie_identity.py). They stay when
+    Rabbit Hole is turned off: they are about looking like the real server, not about decoys."""
     # Turning Rabbit Hole off in the Dashboard takes the decoys out of Cowrie too.
     files = render_files(config) if config.enabled else {}
+    if identity is not None:
+        from .cowrie_identity import identity_files
+        files = {**identity_files(str(config.organization.get("hostname") or "localhost"),
+                                  identity.get("pretty") or DEFAULT_PRETTY, identity.get("kernel") or DEFAULT_KERNEL,
+                                  [p for p, (kind, _) in files.items() if kind == "file"],
+                                  str(config.organization.get("admin_user") or "")),
+                 **files}
     # Jev mode: the trap-rabbit Cowrie plugin reads this next to fs.pickle (mounted read-only).
     bundle = shell_pool_bundle(config) if config.enabled and config.strategy == "jev" else None
     bundle_path = fs_pickle.parent / "trap-shell-pool.json"

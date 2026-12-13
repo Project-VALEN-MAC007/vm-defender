@@ -6,9 +6,11 @@ After=network-online.target
 Type=oneshot
 WorkingDirectory=/opt/trap
 # Adjust the two Cowrie paths and the restart command to the Cowrie install on this host.
+# --os-pretty / --kernel: copy from the REAL server (lsb_release -ds ; uname -r), same as kernel_version in cowrie.cfg.
 ExecStart=/usr/bin/python3 -m defender.rabbit_hole cowrie-install \
   --config /var/lib/trap/rabbit-hole.json \
   --fs-pickle /var/lib/trap/cowrie-fs/fs.pickle \
   --honeyfs /var/lib/trap/cowrie-fs/honeyfs \
   --state-dir /var/lib/trap/cowrie \
+  --os-pretty "Ubuntu 24.04.1 LTS" --kernel "6.8.0-51-generic" \
   --restart-cmd "docker restart cowrie"

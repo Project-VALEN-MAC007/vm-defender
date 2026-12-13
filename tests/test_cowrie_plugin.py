@@ -241,3 +241,59 @@ class ShellPlannerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CowrieIdentityTests(unittest.TestCase):
+    """MOTD and /etc release files match the Ubuntu SSH banner; root history points at real decoys."""
+
+    def setUp(self):
+        import pickle
+        import tempfile
+        from defender.rabbit_hole.config import load as load_config
+        from test_rabbit_hole import write_config as rh_config
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "cfg").mkdir()
+        self.config = load_config(rh_config(self.root / "cfg"))
+        fs = ["/", 1, 0, 0, 4096, 0o40755, 0, [
+            ["etc", 1, 0, 0, 4096, 0o40755, 0, [["motd", 2, 0, 0, 286, 0o100644, 0, [], None, None]], None, None],
+            ["root", 1, 0, 0, 4096, 0o40700, 0, [], None, None]], None, None]
+        self.pickle_path = self.root / "fs.pickle"
+        self.pickle_path.write_bytes(pickle.dumps(fs))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_ubuntu_identity_and_root_history(self):
+        import pickle
+        from defender.rabbit_hole.cowrie_install import _lookup
+        from defender.rabbit_hole.shell import render_files
+        honeyfs = self.root / "honeyfs"
+        install(self.config, self.pickle_path, honeyfs, self.root / "state",
+                identity={"pretty": "Ubuntu 22.04.4 LTS", "kernel": "5.15.0-119-generic"})
+        motd = (honeyfs / "etc/motd").read_text()
+        self.assertTrue(motd.startswith("Welcome to Ubuntu 22.04.4 LTS (GNU/Linux 5.15.0-119-generic x86_64)"))
+        self.assertNotIn("Debian", motd)
+        self.assertIn("VERSION_CODENAME=jammy", (honeyfs / "etc/os-release").read_text())
+        self.assertEqual((honeyfs / "etc/hostname").read_text().strip(), self.config.organization["hostname"])
+        tree = pickle.loads(self.pickle_path.read_bytes())
+        self.assertEqual(len([n for n in _lookup(tree, "/etc")[7] if n[0] == "motd"]), 1)   # replaced, not doubled
+        self.assertIsNotNone(_lookup(tree, "/root/.bash_history"))
+        history = (honeyfs / "root/.bash_history").read_text().splitlines()
+        decoys = {p for p, (k, _) in render_files(self.config).items() if k == "file"}
+        opened = [line.split(" ", 1)[1] for line in history if line.startswith("less ")]
+        folders = [line.split(" ", 1)[1] for line in history if line.startswith("cd ")]
+        self.assertTrue(opened)
+        for folder, name in zip(folders, opened):
+            self.assertIn(f"{folder}/{name}", decoys)
+
+    def test_identity_is_optional_and_survives_disabling(self):
+        honeyfs = self.root / "honeyfs"
+        install(self.config, self.pickle_path, honeyfs, self.root / "state")
+        self.assertFalse((honeyfs / "etc/motd").exists())
+        (self.root / "cfg2").mkdir()
+        from defender.rabbit_hole.config import load as load_config
+        from test_rabbit_hole import write_config as rh_config
+        disabled = load_config(rh_config(self.root / "cfg2", enabled=False))
+        install(disabled, self.pickle_path, honeyfs, self.root / "state", identity={})
+        self.assertIn("Ubuntu 24.04.1 LTS", (honeyfs / "etc/motd").read_text())
