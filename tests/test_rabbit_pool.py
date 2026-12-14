@@ -387,7 +387,12 @@ class DashboardPoolTests(unittest.TestCase):
             service.save_pool_item(item)
             self.assertIn("smtp-bak", {i["id"] for i in service.pool_catalog()["items"]})
             preview = service.pool_preview("smtp-bak")
-            self.assertIn("/internal/admin-", preview["content"])
+            # the panel clue points to one of the built-in admin sign-in forms
+            forms = {i["path"] for i in service.pool_catalog()["items"]
+                     if i["kind"] == "form" and i["category"] == "admin"}
+            panel = preview["content"].split("panel = ", 1)[1].strip()
+            self.assertTrue(any(panel == f or (f.startswith("/internal/admin-") and panel.startswith("/internal/admin-"))
+                                for f in forms), panel)
             broken = dict(item, id="bad-item", path="/backup/smtp.ini.bak")  # duplicate path
             with self.assertRaises(ValueError):
                 service.save_pool_item(broken)

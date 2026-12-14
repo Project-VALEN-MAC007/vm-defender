@@ -300,10 +300,20 @@ Dashboard → การ์ด **คลังข้อมูลลวง** → **
 |---|---|---|
 | `hospital` โรงพยาบาล | หน้า Login HIS → เมนู HIS → `/his/report/export/` (OPD, จ่ายยา, ผลแล็บ HL7), `connect.inc.php.bak` → FHIR `metadata` → `/fhir/Patient` (ต้องใช้ Bearer token ที่หลุด) | โน้ตย้าย PACS, `mirth.properties`, dump ฐานข้อมูล HIS |
 | `bank` ธนาคาร/สหกรณ์ | `/actuator/env` ที่เปิดทิ้งไว้ → OpenAPI → API บัญชี/รายการเดินบัญชี, source map ที่มี JWT, Back Office → ไฟล์กระทบยอด/KYC | `tnsnames.ora`, `eod.properties`, ไฟล์ statement รายวัน |
-| `university` มหาวิทยาลัย | ระบบทะเบียน → ไฟล์นักศึกษา/บุคลากร, `config.php.bak` ของ Moodle → directory API | LDIF ที่มี hash รหัสผ่าน, cron ของ Moodle, ไฟล์เกรด |
+| `university` มหาวิทยาลัย (ปรับเป็น CS MSU) | ระบบทะเบียน → ไฟล์นิสิต/บุคลากร, `config.php.bak` ของ Moodle → directory API (บุคลากร/นิสิต), `/include/config.inc.php.bak` ของเว็บภาค → `/downloads/_old/` (รายชื่อผู้ขอทุน, โน้ตส่งมอบเครื่องแล็บ, บัญชี TA) → CS Grader `/grader/` → ไฟล์คะแนน/รายชื่อนิสิตในที่ปรึกษา | LDIF ที่มี hash รหัสผ่าน, cron ของ Moodle, ไฟล์เกรด, โฟลเดอร์ export ของ grader |
 | `ecommerce` ร้านค้าออนไลน์ | `.env.production` (payment key, AWS key), `/graphql` ที่บอก REST เก่า, Seller Center → ไฟล์ออเดอร์/ลูกค้า | `docker-compose.yml`, `~/.aws/credentials`, dump ฐานข้อมูลร้าน |
 | `factory` โรงงาน | SCADA Web HMI → รายงานการผลิต, `opcua-gateway.yaml` → ERP (payroll, vendor master) | รายการ IP ของ PLC/HMI, `historian.ini`, ไฟล์ lot การผลิต |
 | `corporate` บริษัท/สำนักงาน | `unattend.xml` (รหัส local admin, บัญชี join domain), autodiscover ที่บอกชื่อเครื่องภายใน, SSL VPN → แชร์ HR (payroll, รหัสผ่านเริ่มต้นของพนักงานใหม่, รายชื่อลูกค้า) | `sssd.conf` (รหัส bind AD), `smb.conf`, แชร์การเงิน (เงินเดือน, vendor master) |
+
+คลังพื้นฐาน (`pool/web.json`) เล่าเรื่องเว็บ **PHP เขียนเอง** (`?page=`) เหมือนเว็บจริง ไม่ใช่ Laravel:
+`/.env` ของ phpdotenv, `/logs/app.log` (log ที่โค้ดเขียนเอง), `/composer.lock`, deploy notes (`composer install` + `php tools/migrate.php`),
+`/.htaccess` (กฎ rewrite `?page=` จากสมัย Apache) — `.env`, `/backup/config.json` และ `config.inc.php.bak` ใช้บัญชี DB เดียวกัน
+ชุด WordPress วางเป็น **เว็บข่าวเก่าที่แช่ไว้ใต้ `/legacy/`**: หน้าแรก `/legacy/`, `/legacy/wp-login.php` → `/legacy/wp-admin/index.php`,
+`/legacy/wp-content/uploads/`, `/legacy/wp-content/backups/` (dump `wp_users`, log ของ UpdraftPlus), `/legacy/wp-config.php.bak`,
+`/legacy/wp-json/`, `/legacy/xmlrpc.php` (405) — deploy notes, `.htaccess`, แผงควบคุม WordPress และ config เว็บภาคเล่าเรื่องเดียวกัน
+ไฟล์ที่นามสกุลไม่อยู่ใน `mime.types` ของ nginx (`.bak`, `.sql`, `.csv`, `.log`, `.env` ฯลฯ) ตอบเป็น `application/octet-stream`
+ฉาก fixed (`web-env-admin`, `web-backup-api`) เล่าเรื่องเว็บ PHP เขียนเองเหมือนกัน เพื่อให้กลุ่มเปรียบเทียบไม่มีจุดขัดที่โหมด `jev` ไม่มี
+ทุกช่อง `{{clue:..}}` ของคลังพื้นฐาน + ชุด `university` (ทั้งเว็บและ Shell) มีผู้สมัครอย่างน้อย 2 ชิ้น
 
 ค่า `general` (ค่าเริ่มต้น) ใช้คลังพื้นฐานอย่างเดียว เพิ่มประเภทใหม่ได้โดยวางไฟล์ JSON รูปแบบเดียวกันใน `pool/industries/`
 id ของชิ้นต้องไม่ซ้ำกับคลังพื้นฐาน ชิ้นที่เป็น SSH/Telnet ให้ใส่ `"protocol": "shell"`

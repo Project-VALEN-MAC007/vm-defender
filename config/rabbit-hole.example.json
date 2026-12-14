@@ -3,14 +3,14 @@
   "enabled": true,
   "strategy": "jev",
   "organization": {
-    "name": "Acme Logistics Co., Ltd.",
-    "short_name": "acme",
-    "domain": "acme-logistics.co.th",
-    "hostname": "web-prod-01",
-    "admin_user": "sysadmin",
-    "db_name": "acme_erp",
-    "internal_subnet": "10.20.0",
-    "industry": "general"
+    "name": "Department of Computer Science, Mahasarakham University",
+    "short_name": "msu",
+    "domain": "cs.it.msu.ac.th",
+    "hostname": "cs-web01",
+    "admin_user": "csadmin",
+    "db_name": "cs_website",
+    "internal_subnet": "10.81.12",
+    "industry": "university"
   },
   "scenarios": {
     "web": [

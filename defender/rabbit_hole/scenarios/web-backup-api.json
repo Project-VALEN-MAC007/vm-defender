@@ -14,9 +14,9 @@
     {"id": "backup-config", "kind": "api", "path": "/backup/config.json",
      "body_lines": [
        "{",
-       "  \"app\": \"{{org.short_name}}-portal\",",
+       "  \"app\": \"{{org.short_name}}-website\",",
        "  \"environment\": \"production\",",
-       "  \"database\": {\"host\": \"{{ip:db}}\", \"name\": \"{{org.db_name}}\", \"user\": \"portal_rw\", \"password\": \"{{secret:password:db}}\"},",
+       "  \"database\": {\"host\": \"{{ip:db}}\", \"name\": \"{{org.db_name}}\", \"user\": \"web_rw\", \"password\": \"{{secret:password:db}}\"},",
        "  \"api\": {\"base_url\": \"https://{{org.domain}}{{node:api-index}}\", \"key\": \"{{secret:token:api}}\"},",
        "  \"backup\": {\"owner\": \"{{org.admin_user}}\", \"schedule\": \"0 2 * * *\"}",
        "}"],
