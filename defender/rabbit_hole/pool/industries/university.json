@@ -321,7 +321,7 @@
    "category": "notes",
    "lure": 2,
    "path": "/downloads/_old/lab-server-handover.txt",
-   "description": "Handover note for the department lab servers (Thai). Has: server hostnames and IPs, where the TA account list is, where the grader moved. Next: a credential file and the grader sign-in. Best for: recon, credential hunters, admin-panel seekers.",
+   "description": "Handover note for the department lab servers (Thai). Has: server hostnames and IPs, account file and staff login references. Next: a credential file and a staff sign-in form. Best for: recon, credential hunters, admin-panel seekers.",
    "body_lines": [
     "ส่งมอบงานดูแลเครื่องแล็บ ภาควิชาวิทยาการคอมพิวเตอร์ ({{date:-75}})",
     "ผู้ส่งมอบ: {{org.admin_user}}  ผู้รับ: {{person:6:username}}",
@@ -332,8 +332,8 @@
     "- cs-lab02       {{ip:lab2}}  สำรอง ปิดไว้ช่วงปิดภาค",
     "",
     "* รหัส root ยังเป็นชุดเดิม ยังไม่ได้เปลี่ยนหลังเปิดเทอม",
-    "* บัญชี TA ของเทอมนี้อยู่ที่ {{clue:creds}}",
-    "* ระบบส่งงาน (grader) ย้ายไปที่ {{clue:panel}} แล้ว อันเก่าปิดไป",
+    "* ไฟล์บัญชีผู้ใช้: {{clue:creds}}",
+    "* หน้าเข้าสู่ระบบสำหรับเจ้าหน้าที่: {{clue:panel}}",
     "* backup ฐานข้อมูลทุกคืน 02:00 เก็บ 7 วัน"
    ],
    "slots": {
@@ -414,7 +414,7 @@
    "lure": 2,
    "path": "/grader/admin/index.php",
    "content_type": "text/html; charset=utf-8",
-   "description": "Grader admin page for lecturers. Has: course list, a session token, link to score exports. Next: an export folder. Best for: admin-panel seekers, data thieves.",
+   "description": "Grader admin page for lecturers. Has: course list, a session token, link to exported records. Next: an export folder. Best for: admin-panel seekers, data thieves.",
    "body_lines": [
     "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>CS Grader · Admin</title></head>",
     "<body style=\"font-family:Tahoma,sans-serif;margin:24px\">",
@@ -423,7 +423,7 @@
     "<tr><td>การเขียนโปรแกรมเชิงวัตถุ</td><td>{{secret:int:80:140:gr1}}</td><td>{{secret:int:400:900:gs1}}</td></tr>",
     "<tr><td>โครงสร้างข้อมูลและอัลกอริทึม</td><td>{{secret:int:60:120:gr2}}</td><td>{{secret:int:300:700:gs2}}</td></tr>",
     "<tr><td>ระบบฐานข้อมูล</td><td>{{secret:int:50:110:gr3}}</td><td>{{secret:int:200:500:gs3}}</td></tr></table>",
-    "<p><a href=\"{{clue:scores}}\">ส่งออกคะแนน / รายชื่อนิสิต</a></p>",
+    "<p><a href=\"{{clue:scores}}\">เปิดโฟลเดอร์ข้อมูลส่งออก</a></p>",
     "<script>window.GRADER_TOKEN = '{{secret:jwt:grader}}';</script>",
     "</body></html>"
    ],
