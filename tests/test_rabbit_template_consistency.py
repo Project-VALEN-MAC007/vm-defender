@@ -69,3 +69,15 @@ class TemplateConsistencyTests(unittest.TestCase):
                                     for line in item.body.splitlines()))
                 choices = pool.candidates(item, item.slots[name])
                 self.assertEqual({(c.category, c.kind) for c in choices}, {(category, kind)})
+
+    def test_wordpress_versions_agree(self):
+        pool = load_pool(industry="university")
+        text = "\n".join(item.body for item in pool.items.values())
+        core = set(re.findall(r"WordPress (\d+\.\d+(?:\.\d+)?)", text)) | set(re.findall(r"WP: (\d+\.\d+(?:\.\d+)?)", text))
+        self.assertEqual(len(core), 1, core)
+        if "$wp{{secret:bcrypt" in text:  # $wp$2y$ password hashes exist only from WordPress 6.8
+            self.assertGreaterEqual(tuple(map(int, core.pop().split(".")[:2])), (6, 8))
+        stable = re.search(r"Stable tag: (\S+)", pool.items["wp-updraft-readme"].body).group(1)
+        self.assertIn(f"https://updraftplus.com): {stable} ", pool.items["wp-backup-log"].body)
+        theme = re.search(r"Version: (\S+)", pool.items["wp-theme-style"].body).group(1)
+        self.assertIn(f"Astra {theme}", pool.items["wp-admin-dash"].body)
