@@ -53,7 +53,7 @@
        "APP_ENV=production",
        "DB_HOST={{ip:db}}",
        "DB_DATABASE={{org.db_name}}",
-       "DB_USERNAME=portal_rw",
+       "DB_USERNAME=web_rw",
        "DB_PASSWORD={{secret:password:db}}",
        "MAIL_PASSWORD={{secret:password:mail}}",
        "DEPLOY_KEY={{clue:key}}"],

@@ -2,7 +2,7 @@
  "version": 1,
  "industry": "university",
  "title": "มหาวิทยาลัย",
- "description": "ระบบทะเบียน, LMS (Moodle), directory API, รายชื่อนักศึกษา/บุคลากร และไฟล์ LDAP",
+ "description": "ระบบทะเบียน, LMS (Moodle), ระบบ Grader ของภาควิชา, directory API, รายชื่อนิสิต/บุคลากร และไฟล์ LDAP",
  "note": "Industry decoy pack: loaded on top of the general pool when organization.industry is set. Items marked \"protocol\": \"shell\" go to Cowrie; the rest are web.",
  "items": [
   {
@@ -62,7 +62,8 @@
       "listing"
      ],
      "only": [
-      "uni-exports"
+      "uni-exports",
+      "uni-cs-exports"
      ]
     }
    }
@@ -95,7 +96,7 @@
    "category": "data",
    "lure": 3,
    "path": "/reg/staff/export/students_active_{{date:-3}}.csv",
-   "content_type": "text/csv; charset=utf-8",
+   "content_type": "application/octet-stream",
    "description": "Active student list. Has: student ID, faculty, GPA, phone, tuition status. End of trail. Best for: data thieves.",
    "body": "{{csv:students:90}}\n"
   },
@@ -105,7 +106,7 @@
    "category": "data",
    "lure": 3,
    "path": "/reg/staff/export/staff_directory.csv",
-   "content_type": "text/csv; charset=utf-8",
+   "content_type": "application/octet-stream",
    "description": "Staff directory. Has: citizen IDs, bank accounts, salaries. End of trail. Best for: data thieves.",
    "body": "{{csv:staff:45}}\n"
   },
@@ -119,20 +120,37 @@
    "description": "Moodle config.php backup. Has: database password, directory API key. Next: directory API. Best for: credential hunters, API probers.",
    "body_lines": [
     "<?php  // Moodle configuration file",
+    "",
     "unset($CFG);",
     "global $CFG;",
     "$CFG = new stdClass();",
+    "",
     "$CFG->dbtype    = 'mariadb';",
+    "$CFG->dblibrary = 'native';",
     "$CFG->dbhost    = '{{ip:lmsdb}}';",
     "$CFG->dbname    = 'moodle';",
     "$CFG->dbuser    = 'moodleuser';",
     "$CFG->dbpass    = '{{secret:human:moodle}}';",
     "$CFG->prefix    = 'mdl_';",
+    "$CFG->dboptions = array (",
+    "  'dbpersist' => 0,",
+    "  'dbport' => 3306,",
+    "  'dbcollation' => 'utf8mb4_unicode_ci',",
+    ");",
+    "",
     "$CFG->wwwroot   = 'https://lms.{{org.domain}}';",
     "$CFG->dataroot  = '/var/moodledata';",
-    "// directory sync (auth_db) - API key {{secret:token:api}}",
+    "$CFG->admin     = 'admin';",
+    "$CFG->directorypermissions = 0777;",
+    "",
+    "// auth_db: sync nisit/staff accounts from the directory service",
+    "// API key {{secret:token:api}}",
     "// endpoint: {{clue:api}}",
-    "require_once(__DIR__ . '/lib/setup.php');"
+    "",
+    "require_once(__DIR__ . '/lib/setup.php');",
+    "",
+    "// There is no php closing tag in this file,",
+    "// it is intentional because it prevents trailing whitespace problems!"
    ],
    "slots": {
     "api": {
@@ -140,10 +158,12 @@
       "api"
      ],
      "only": [
-      "uni-dir-api"
+      "uni-dir-api",
+      "uni-cs-api"
      ]
     }
-   }
+   },
+   "content_type": "application/octet-stream"
   },
   {
    "id": "uni-dir-api",
@@ -166,7 +186,8 @@
       "api"
      ],
      "only": [
-      "uni-dir-people"
+      "uni-dir-people",
+      "uni-dir-students"
      ]
     }
    }
@@ -182,6 +203,354 @@
    },
    "description": "Directory API of staff accounts, needs the API key. Has: names, emails, roles. End of trail. Best for: API probers, data thieves.",
    "body": "20"
+  },
+  {
+   "id": "uni-cs-config",
+   "kind": "file",
+   "category": "config",
+   "lure": 3,
+   "path": "/include/config.inc.php.bak",
+   "content_type": "application/octet-stream",
+   "description": "Backup of the department website config (custom PHP). Has: DB and SMTP passwords, registrar API key, notes on old downloads and the student data API. Next: an old downloads folder and an internal API. Best for: credential hunters, API probers, data thieves.",
+   "body_lines": [
+    "<?php",
+    "// config เว็บภาควิชา (ก่อนย้ายค่าไป .env) - แก้ล่าสุด {{date:-40}} โดย {{org.admin_user}}",
+    "date_default_timezone_set('Asia/Bangkok');",
+    "",
+    "$cfg['site_name_th'] = 'ภาควิชาวิทยาการคอมพิวเตอร์ คณะวิทยาการสารสนเทศ มหาวิทยาลัยมหาสารคาม';",
+    "$cfg['site_name_en'] = '{{org.name}}';",
+    "$cfg['site_url']     = 'https://{{org.domain}}/';",
+    "$cfg['lang_default'] = 'th';",
+    "",
+    "$cfg['db_host'] = '{{ip:db}}';",
+    "$cfg['db_name'] = '{{org.db_name}}';",
+    "$cfg['db_user'] = 'web_rw';",
+    "$cfg['db_pass'] = '{{secret:password:db}}';",
+    "",
+    "$cfg['upload_dir'] = __DIR__ . '/../uploads/';",
+    "$cfg['admin_page'] = '?page=admin';",
+    "$cfg['news_archive'] = '/legacy/';  // เว็บข่าวเก่า (WordPress) แช่ไว้ ไม่ได้อัปเดตแล้ว",
+    "",
+    "$cfg['smtp_host'] = 'mail.{{org.domain}}';",
+    "$cfg['smtp_user'] = 'noreply@{{org.domain}}';",
+    "$cfg['smtp_pass'] = '{{secret:human:smtp}}';",
+    "",
+    "// ดึงรายชื่อนิสิตจากระบบทะเบียน (ใช้ key ชุดเดียวกับ Moodle)",
+    "$cfg['reg_api_key'] = '{{secret:token:api}}';",
+    "// endpoint: {{clue:api}}",
+    "",
+    "// ย้ายไฟล์ดาวน์โหลด/ข่าวเก่าไปไว้ที่ {{clue:files}} ก่อนย้าย server"
+   ],
+   "slots": {
+    "api": {
+     "categories": [
+      "api"
+     ],
+     "kinds": [
+      "api"
+     ],
+     "only": [
+      "uni-cs-api",
+      "uni-dir-api"
+     ]
+    },
+    "files": {
+     "categories": [
+      "backup"
+     ],
+     "kinds": [
+      "listing"
+     ],
+     "only": [
+      "uni-cs-downloads-old",
+      "wp-uploads"
+     ]
+    }
+   }
+  },
+  {
+   "id": "uni-cs-downloads-old",
+   "kind": "listing",
+   "category": "backup",
+   "lure": 2,
+   "path": "/downloads/_old/",
+   "title": "Index of /downloads/_old/",
+   "description": "Old downloads folder of the department website. Has: forms, a scholarship applicant list, lab server notes and TA accounts. Next: data, notes or credential files. Best for: data thieves, credential hunters browsing folders.",
+   "filler": [
+    "form-general-request.pdf",
+    "nisit-handbook-2568.pdf",
+    "cs-curriculum-2565.pdf"
+   ],
+   "slots": {
+    "items": {
+     "categories": [
+      "data",
+      "notes",
+      "credential"
+     ],
+     "under": true,
+     "count": 2
+    }
+   }
+  },
+  {
+   "id": "uni-cs-scholarship",
+   "kind": "file",
+   "category": "data",
+   "lure": 3,
+   "path": "/downloads/_old/scholarship_applicants_2-2568.csv",
+   "content_type": "application/octet-stream",
+   "description": "Scholarship applicant list of the department. Has: student IDs, names, GPAX, phones, bank and account numbers. End of trail. Best for: data thieves.",
+   "body_lines": [
+    "ลำดับ,รหัสนิสิต,ชื่อ,นามสกุล,ชั้นปี,GPAX,เบอร์โทร,ธนาคาร,เลขบัญชี,ผลพิจารณา",
+    "1,6{{secret:int:5:8:scy1}}1012{{secret:int:1000:9999:scid1}},{{person:2101:first_th}},{{person:2101:last_th}},{{secret:int:1:4:scyr1}},{{secret:int:2:3:scg1}}.{{secret:int:10:99:scgd1}},{{person:2101:phone_plain}},{{person:2101:bank}},{{person:2101:bank_account}},ได้รับทุน",
+    "2,6{{secret:int:5:8:scy2}}1012{{secret:int:1000:9999:scid2}},{{person:2102:first_th}},{{person:2102:last_th}},{{secret:int:1:4:scyr2}},{{secret:int:2:3:scg2}}.{{secret:int:10:99:scgd2}},{{person:2102:phone_plain}},{{person:2102:bank}},{{person:2102:bank_account}},ได้รับทุน",
+    "3,6{{secret:int:5:8:scy3}}1012{{secret:int:1000:9999:scid3}},{{person:2103:first_th}},{{person:2103:last_th}},{{secret:int:1:4:scyr3}},{{secret:int:2:3:scg3}}.{{secret:int:10:99:scgd3}},{{person:2103:phone_plain}},{{person:2103:bank}},{{person:2103:bank_account}},สำรอง",
+    "4,6{{secret:int:5:8:scy4}}1012{{secret:int:1000:9999:scid4}},{{person:2104:first_th}},{{person:2104:last_th}},{{secret:int:1:4:scyr4}},{{secret:int:2:3:scg4}}.{{secret:int:10:99:scgd4}},{{person:2104:phone_plain}},{{person:2104:bank}},{{person:2104:bank_account}},ไม่ผ่าน",
+    "5,6{{secret:int:5:8:scy5}}1012{{secret:int:1000:9999:scid5}},{{person:2105:first_th}},{{person:2105:last_th}},{{secret:int:1:4:scyr5}},{{secret:int:2:3:scg5}}.{{secret:int:10:99:scgd5}},{{person:2105:phone_plain}},{{person:2105:bank}},{{person:2105:bank_account}},ได้รับทุน",
+    "6,6{{secret:int:5:8:scy6}}1012{{secret:int:1000:9999:scid6}},{{person:2106:first_th}},{{person:2106:last_th}},{{secret:int:1:4:scyr6}},{{secret:int:2:3:scg6}}.{{secret:int:10:99:scgd6}},{{person:2106:phone_plain}},{{person:2106:bank}},{{person:2106:bank_account}},รอเอกสาร",
+    "7,6{{secret:int:5:8:scy7}}1012{{secret:int:1000:9999:scid7}},{{person:2107:first_th}},{{person:2107:last_th}},{{secret:int:1:4:scyr7}},{{secret:int:2:3:scg7}}.{{secret:int:10:99:scgd7}},{{person:2107:phone_plain}},{{person:2107:bank}},{{person:2107:bank_account}},ได้รับทุน",
+    "8,6{{secret:int:5:8:scy8}}1012{{secret:int:1000:9999:scid8}},{{person:2108:first_th}},{{person:2108:last_th}},{{secret:int:1:4:scyr8}},{{secret:int:2:3:scg8}}.{{secret:int:10:99:scgd8}},{{person:2108:phone_plain}},{{person:2108:bank}},{{person:2108:bank_account}},ไม่ผ่าน",
+    "9,6{{secret:int:5:8:scy9}}1012{{secret:int:1000:9999:scid9}},{{person:2109:first_th}},{{person:2109:last_th}},{{secret:int:1:4:scyr9}},{{secret:int:2:3:scg9}}.{{secret:int:10:99:scgd9}},{{person:2109:phone_plain}},{{person:2109:bank}},{{person:2109:bank_account}},สำรอง",
+    "10,6{{secret:int:5:8:scy10}}1012{{secret:int:1000:9999:scid10}},{{person:2110:first_th}},{{person:2110:last_th}},{{secret:int:1:4:scyr10}},{{secret:int:2:3:scg10}}.{{secret:int:10:99:scgd10}},{{person:2110:phone_plain}},{{person:2110:bank}},{{person:2110:bank_account}},ได้รับทุน"
+   ]
+  },
+  {
+   "id": "uni-cs-lab-notes",
+   "kind": "file",
+   "category": "notes",
+   "lure": 2,
+   "path": "/downloads/_old/lab-server-handover.txt",
+   "description": "Handover note for the department lab servers (Thai). Has: server hostnames and IPs, account file and staff login references. Next: a credential file and a staff sign-in form. Best for: recon, credential hunters, admin-panel seekers.",
+   "body_lines": [
+    "ส่งมอบงานดูแลเครื่องแล็บ ภาควิชาวิทยาการคอมพิวเตอร์ ({{date:-75}})",
+    "ผู้ส่งมอบ: {{org.admin_user}}  ผู้รับ: {{person:6:username}}",
+    "",
+    "- {{org.hostname}}  {{ip:web}}  เว็บภาค + WordPress ข่าว (nginx + php8.1-fpm)",
+    "- cs-db01        {{ip:db}}   MariaDB ของเว็บภาค / Moodle",
+    "- cs-lab01       {{ip:lab1}}  เครื่อง compile งานนิสิต (ssh port 2222)",
+    "- cs-lab02       {{ip:lab2}}  สำรอง ปิดไว้ช่วงปิดภาค",
+    "",
+    "* รหัส root ยังเป็นชุดเดิม ยังไม่ได้เปลี่ยนหลังเปิดเทอม",
+    "* ไฟล์บัญชีผู้ใช้: {{clue:creds}}",
+    "* หน้าเข้าสู่ระบบสำหรับเจ้าหน้าที่: {{clue:panel}}",
+    "* backup ฐานข้อมูลทุกคืน 02:00 เก็บ 7 วัน"
+   ],
+   "slots": {
+    "creds": {
+     "categories": [
+      "credential"
+     ],
+     "kinds": [
+      "file"
+     ]
+    },
+    "panel": {
+     "categories": [
+      "admin"
+     ],
+     "kinds": [
+      "form"
+     ]
+    }
+   }
+  },
+  {
+   "id": "uni-cs-ta-accounts",
+   "kind": "file",
+   "category": "credential",
+   "lure": 3,
+   "path": "/downloads/_old/ta-accounts-2-2568.txt",
+   "description": "TA account list for the lab and the grader. Has: usernames and plain-text passwords of teaching assistants. End of trail. Best for: credential hunters.",
+   "body_lines": [
+    "บัญชี TA ภาคเรียนที่ 2/2568 (grader + เครื่องแล็บ)",
+    "รหัสผ่านชั่วคราว ให้เปลี่ยนหลัง login ครั้งแรก",
+    "",
+    "username            password           วิชา",
+    "{{person:2140:username}}    {{person:2140:password}}    การเขียนโปรแกรมเชิงวัตถุ",
+    "{{person:2141:username}}    {{person:2141:password}}    โครงสร้างข้อมูลและอัลกอริทึม",
+    "{{person:2142:username}}    {{person:2142:password}}    ระบบฐานข้อมูล",
+    "{{person:2143:username}}    {{person:2143:password}}    เครือข่ายคอมพิวเตอร์",
+    "{{person:2144:username}}    {{person:2144:password}}    การพัฒนาเว็บแอปพลิเคชัน",
+    "{{person:2145:username}}    {{person:2145:password}}    ระบบปฏิบัติการ"
+   ]
+  },
+  {
+   "id": "uni-grader-login",
+   "kind": "form",
+   "category": "admin",
+   "lure": 2,
+   "path": "/grader/",
+   "title": "CS Grader - {{org.name}}",
+   "description": "Department programming grader sign-in for lecturers and TAs, accepts any login. Has: login form. Next: grader admin page. Best for: admin-panel seekers, credential testers.",
+   "body_lines": [
+    "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>CS Grader - ระบบส่งงานโปรแกรม</title></head>",
+    "<body style=\"font-family:Tahoma,sans-serif;background:#f4f6f8\"><div style=\"max-width:380px;margin:70px auto;background:#fff;padding:28px;border:1px solid #d5dbe1\">",
+    "<h2 style=\"margin:0\">CS Grader</h2><p style=\"color:#666\">ระบบส่งงานและตรวจโปรแกรมอัตโนมัติ · ภาควิชาวิทยาการคอมพิวเตอร์</p>",
+    "<form method=\"post\">",
+    "<p><input name=\"username\" placeholder=\"Username\" style=\"width:100%\"></p>",
+    "<p><input name=\"password\" type=\"password\" placeholder=\"Password\" style=\"width:100%\"></p>",
+    "<p><button style=\"width:100%\">เข้าสู่ระบบ (อาจารย์/TA)</button></p></form>",
+    "<p style=\"font-size:11px;color:#999\">นิสิตเข้าใช้งานผ่าน Moodle · ภาคเรียนที่ 2/2569</p></div></body></html>"
+   ],
+   "slots": {
+    "after": {
+     "categories": [
+      "admin"
+     ],
+     "kinds": [
+      "file"
+     ],
+     "only": [
+      "uni-grader-home"
+     ]
+    }
+   }
+  },
+  {
+   "id": "uni-grader-home",
+   "kind": "file",
+   "category": "admin",
+   "lure": 2,
+   "path": "/grader/admin/index.php",
+   "content_type": "text/html; charset=utf-8",
+   "description": "Grader admin page for lecturers. Has: course list, a session token, link to exported records. Next: an export folder. Best for: admin-panel seekers, data thieves.",
+   "body_lines": [
+    "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>CS Grader · Admin</title></head>",
+    "<body style=\"font-family:Tahoma,sans-serif;margin:24px\">",
+    "<h3>CS Grader · ผู้ดูแลรายวิชา</h3><p>เข้าสู่ระบบเป็น {{person:6:username}} · ภาคเรียนที่ 2/2569</p>",
+    "<table border=\"1\" cellpadding=\"6\" style=\"border-collapse:collapse\"><tr><th>รายวิชา</th><th>นิสิต</th><th>งานที่ส่ง</th></tr>",
+    "<tr><td>การเขียนโปรแกรมเชิงวัตถุ</td><td>{{secret:int:80:140:gr1}}</td><td>{{secret:int:400:900:gs1}}</td></tr>",
+    "<tr><td>โครงสร้างข้อมูลและอัลกอริทึม</td><td>{{secret:int:60:120:gr2}}</td><td>{{secret:int:300:700:gs2}}</td></tr>",
+    "<tr><td>ระบบฐานข้อมูล</td><td>{{secret:int:50:110:gr3}}</td><td>{{secret:int:200:500:gs3}}</td></tr></table>",
+    "<p><a href=\"{{clue:scores}}\">เปิดโฟลเดอร์ข้อมูลส่งออก</a></p>",
+    "<script>window.GRADER_TOKEN = '{{secret:jwt:grader}}';</script>",
+    "</body></html>"
+   ],
+   "slots": {
+    "scores": {
+     "categories": [
+      "backup"
+     ],
+     "kinds": [
+      "listing"
+     ],
+     "only": [
+      "uni-cs-exports",
+      "uni-exports"
+     ]
+    }
+   }
+  },
+  {
+   "id": "uni-cs-exports",
+   "kind": "listing",
+   "category": "backup",
+   "lure": 2,
+   "path": "/grader/admin/export/",
+   "title": "Index of /grader/admin/export/",
+   "description": "Grader export folder. Has: score sheets and an advisee list. Next: score or student data files. Best for: data thieves.",
+   "filler": [
+    "submissions_oop_{{date:-10}}.zip"
+   ],
+   "slots": {
+    "items": {
+     "categories": [
+      "data"
+     ],
+     "under": true,
+     "count": 2
+    }
+   }
+  },
+  {
+   "id": "uni-cs-scores",
+   "kind": "file",
+   "category": "data",
+   "lure": 3,
+   "path": "/grader/admin/export/scores_oop_{{date:-3}}.csv",
+   "content_type": "application/octet-stream",
+   "description": "Score sheet of a programming course. Has: student IDs, names, emails, assignment and exam scores, grades. End of trail. Best for: data thieves.",
+   "body_lines": [
+    "student_id,name_th,email,lab1,lab2,lab3,midterm,final,total,grade",
+    "6{{secret:int:6:7:ssy1}}1012{{secret:int:1000:9999:ssid1}},{{person:2161:first_th}} {{person:2161:last_th}},6{{secret:int:6:7:ssy1}}1012{{secret:int:1000:9999:ssid1}}@{{org.domain}},{{secret:int:4:10:l11}},{{secret:int:3:10:l21}},{{secret:int:0:10:l31}},{{secret:int:12:30:mid1}},{{secret:int:15:40:fin1}},{{secret:int:40:95:tot1}},B+",
+    "6{{secret:int:6:7:ssy2}}1012{{secret:int:1000:9999:ssid2}},{{person:2162:first_th}} {{person:2162:last_th}},6{{secret:int:6:7:ssy2}}1012{{secret:int:1000:9999:ssid2}}@{{org.domain}},{{secret:int:4:10:l12}},{{secret:int:3:10:l22}},{{secret:int:0:10:l32}},{{secret:int:12:30:mid2}},{{secret:int:15:40:fin2}},{{secret:int:40:95:tot2}},C",
+    "6{{secret:int:6:7:ssy3}}1012{{secret:int:1000:9999:ssid3}},{{person:2163:first_th}} {{person:2163:last_th}},6{{secret:int:6:7:ssy3}}1012{{secret:int:1000:9999:ssid3}}@{{org.domain}},{{secret:int:4:10:l13}},{{secret:int:3:10:l23}},{{secret:int:0:10:l33}},{{secret:int:12:30:mid3}},{{secret:int:15:40:fin3}},{{secret:int:40:95:tot3}},A",
+    "6{{secret:int:6:7:ssy4}}1012{{secret:int:1000:9999:ssid4}},{{person:2164:first_th}} {{person:2164:last_th}},6{{secret:int:6:7:ssy4}}1012{{secret:int:1000:9999:ssid4}}@{{org.domain}},{{secret:int:4:10:l14}},{{secret:int:3:10:l24}},{{secret:int:0:10:l34}},{{secret:int:12:30:mid4}},{{secret:int:15:40:fin4}},{{secret:int:40:95:tot4}},D+",
+    "6{{secret:int:6:7:ssy5}}1012{{secret:int:1000:9999:ssid5}},{{person:2165:first_th}} {{person:2165:last_th}},6{{secret:int:6:7:ssy5}}1012{{secret:int:1000:9999:ssid5}}@{{org.domain}},{{secret:int:4:10:l15}},{{secret:int:3:10:l25}},{{secret:int:0:10:l35}},{{secret:int:12:30:mid5}},{{secret:int:15:40:fin5}},{{secret:int:40:95:tot5}},B",
+    "6{{secret:int:6:7:ssy6}}1012{{secret:int:1000:9999:ssid6}},{{person:2166:first_th}} {{person:2166:last_th}},6{{secret:int:6:7:ssy6}}1012{{secret:int:1000:9999:ssid6}}@{{org.domain}},{{secret:int:4:10:l16}},{{secret:int:3:10:l26}},{{secret:int:0:10:l36}},{{secret:int:12:30:mid6}},{{secret:int:15:40:fin6}},{{secret:int:40:95:tot6}},C+",
+    "6{{secret:int:6:7:ssy7}}1012{{secret:int:1000:9999:ssid7}},{{person:2167:first_th}} {{person:2167:last_th}},6{{secret:int:6:7:ssy7}}1012{{secret:int:1000:9999:ssid7}}@{{org.domain}},{{secret:int:4:10:l17}},{{secret:int:3:10:l27}},{{secret:int:0:10:l37}},{{secret:int:12:30:mid7}},{{secret:int:15:40:fin7}},{{secret:int:40:95:tot7}},F",
+    "6{{secret:int:6:7:ssy8}}1012{{secret:int:1000:9999:ssid8}},{{person:2168:first_th}} {{person:2168:last_th}},6{{secret:int:6:7:ssy8}}1012{{secret:int:1000:9999:ssid8}}@{{org.domain}},{{secret:int:4:10:l18}},{{secret:int:3:10:l28}},{{secret:int:0:10:l38}},{{secret:int:12:30:mid8}},{{secret:int:15:40:fin8}},{{secret:int:40:95:tot8}},B",
+    "6{{secret:int:6:7:ssy9}}1012{{secret:int:1000:9999:ssid9}},{{person:2169:first_th}} {{person:2169:last_th}},6{{secret:int:6:7:ssy9}}1012{{secret:int:1000:9999:ssid9}}@{{org.domain}},{{secret:int:4:10:l19}},{{secret:int:3:10:l29}},{{secret:int:0:10:l39}},{{secret:int:12:30:mid9}},{{secret:int:15:40:fin9}},{{secret:int:40:95:tot9}},A",
+    "6{{secret:int:6:7:ssy10}}1012{{secret:int:1000:9999:ssid10}},{{person:2170:first_th}} {{person:2170:last_th}},6{{secret:int:6:7:ssy10}}1012{{secret:int:1000:9999:ssid10}}@{{org.domain}},{{secret:int:4:10:l110}},{{secret:int:3:10:l210}},{{secret:int:0:10:l310}},{{secret:int:12:30:mid10}},{{secret:int:15:40:fin10}},{{secret:int:40:95:tot10}},C",
+    "6{{secret:int:6:7:ssy11}}1012{{secret:int:1000:9999:ssid11}},{{person:2171:first_th}} {{person:2171:last_th}},6{{secret:int:6:7:ssy11}}1012{{secret:int:1000:9999:ssid11}}@{{org.domain}},{{secret:int:4:10:l111}},{{secret:int:3:10:l211}},{{secret:int:0:10:l311}},{{secret:int:12:30:mid11}},{{secret:int:15:40:fin11}},{{secret:int:40:95:tot11}},B+",
+    "6{{secret:int:6:7:ssy12}}1012{{secret:int:1000:9999:ssid12}},{{person:2172:first_th}} {{person:2172:last_th}},6{{secret:int:6:7:ssy12}}1012{{secret:int:1000:9999:ssid12}}@{{org.domain}},{{secret:int:4:10:l112}},{{secret:int:3:10:l212}},{{secret:int:0:10:l312}},{{secret:int:12:30:mid12}},{{secret:int:15:40:fin12}},{{secret:int:40:95:tot12}},D"
+   ]
+  },
+  {
+   "id": "uni-cs-advisees",
+   "kind": "file",
+   "category": "data",
+   "lure": 3,
+   "path": "/grader/admin/export/advisees_{{date:-20}}.csv",
+   "content_type": "application/octet-stream",
+   "description": "Advisee list of a lecturer. Has: student IDs, names, phones, home addresses, parent phone numbers. End of trail. Best for: data thieves.",
+   "body_lines": [
+    "รหัสนิสิต,ชื่อ-สกุล,เบอร์โทร,ที่อยู่,จังหวัด,รหัสไปรษณีย์,เบอร์ผู้ปกครอง,สถานะ",
+    "6{{secret:int:5:8:avy1}}1012{{secret:int:1000:9999:avid1}},{{person:2181:first_th}} {{person:2181:last_th}},{{person:2181:phone}},\"{{person:2181:address}}\",{{person:2181:province}},{{person:2181:postcode}},{{person:2201:phone}},ปกติ",
+    "6{{secret:int:5:8:avy2}}1012{{secret:int:1000:9999:avid2}},{{person:2182:first_th}} {{person:2182:last_th}},{{person:2182:phone}},\"{{person:2182:address}}\",{{person:2182:province}},{{person:2182:postcode}},{{person:2202:phone}},ปกติ",
+    "6{{secret:int:5:8:avy3}}1012{{secret:int:1000:9999:avid3}},{{person:2183:first_th}} {{person:2183:last_th}},{{person:2183:phone}},\"{{person:2183:address}}\",{{person:2183:province}},{{person:2183:postcode}},{{person:2203:phone}},ปกติ",
+    "6{{secret:int:5:8:avy4}}1012{{secret:int:1000:9999:avid4}},{{person:2184:first_th}} {{person:2184:last_th}},{{person:2184:phone}},\"{{person:2184:address}}\",{{person:2184:province}},{{person:2184:postcode}},{{person:2204:phone}},รอพินิจ",
+    "6{{secret:int:5:8:avy5}}1012{{secret:int:1000:9999:avid5}},{{person:2185:first_th}} {{person:2185:last_th}},{{person:2185:phone}},\"{{person:2185:address}}\",{{person:2185:province}},{{person:2185:postcode}},{{person:2205:phone}},ปกติ",
+    "6{{secret:int:5:8:avy6}}1012{{secret:int:1000:9999:avid6}},{{person:2186:first_th}} {{person:2186:last_th}},{{person:2186:phone}},\"{{person:2186:address}}\",{{person:2186:province}},{{person:2186:postcode}},{{person:2206:phone}},ปกติ",
+    "6{{secret:int:5:8:avy7}}1012{{secret:int:1000:9999:avid7}},{{person:2187:first_th}} {{person:2187:last_th}},{{person:2187:phone}},\"{{person:2187:address}}\",{{person:2187:province}},{{person:2187:postcode}},{{person:2207:phone}},ลาพักการศึกษา",
+    "6{{secret:int:5:8:avy8}}1012{{secret:int:1000:9999:avid8}},{{person:2188:first_th}} {{person:2188:last_th}},{{person:2188:phone}},\"{{person:2188:address}}\",{{person:2188:province}},{{person:2188:postcode}},{{person:2208:phone}},ปกติ",
+    "6{{secret:int:5:8:avy9}}1012{{secret:int:1000:9999:avid9}},{{person:2189:first_th}} {{person:2189:last_th}},{{person:2189:phone}},\"{{person:2189:address}}\",{{person:2189:province}},{{person:2189:postcode}},{{person:2209:phone}},ปกติ",
+    "6{{secret:int:5:8:avy10}}1012{{secret:int:1000:9999:avid10}},{{person:2190:first_th}} {{person:2190:last_th}},{{person:2190:phone}},\"{{person:2190:address}}\",{{person:2190:province}},{{person:2190:postcode}},{{person:2210:phone}},ปกติ"
+   ]
+  },
+  {
+   "id": "uni-cs-api",
+   "kind": "api",
+   "category": "api",
+   "lure": 2,
+   "path": "/api/cs/v1/",
+   "description": "Department portal API index. Has: data endpoint for student lists, auth header. Next: a student or staff data API. Best for: API probers.",
+   "body_lines": [
+    "{\"service\": \"cs-portal-api\", \"version\": \"2.0.3\", \"auth\": \"X-API-Key\",",
+    " \"endpoints\": [\"{{clue:data}}\"]}"
+   ],
+   "slots": {
+    "data": {
+     "categories": [
+      "data"
+     ],
+     "kinds": [
+      "api",
+      "people_api"
+     ],
+     "only": [
+      "uni-dir-students",
+      "uni-dir-people"
+     ]
+    }
+   }
+  },
+  {
+   "id": "uni-dir-students",
+   "kind": "api",
+   "category": "data",
+   "lure": 3,
+   "path": "/api/directory/v1/students",
+   "requires_header": {
+    "X-API-Key": "{{secret:token:api}}"
+   },
+   "description": "Directory API of students, needs the API key. Has: student IDs, names, faculty, GPA, phones, tuition status. End of trail. Best for: API probers, data thieves.",
+   "body_lines": [
+    "{\"total\": 25, \"page\": 1, \"items\":",
+    "{{json:students:25}}",
+    "}"
+   ]
   },
   {
    "id": "uni-sh-ldif",
@@ -217,7 +586,8 @@
       "dir"
      ],
      "only": [
-      "uni-sh-moodledata"
+      "uni-sh-moodledata",
+      "sh-dumps-dir"
      ]
     }
    },
@@ -244,7 +614,8 @@
       "dir"
      ],
      "only": [
-      "uni-sh-moodledata"
+      "uni-sh-moodledata",
+      "uni-sh-grader-export"
      ]
     }
    },
@@ -267,6 +638,37 @@
    "path": "/var/moodledata/backup/grades_{{date:-2}}.csv",
    "description": "Grade export. Has: student IDs, names, GPA. End of trail. Best for: data thieves.",
    "body": "{{csv:students:70}}\n",
+   "protocol": "shell"
+  },
+  {
+   "id": "uni-sh-grader-export",
+   "kind": "dir",
+   "category": "backup",
+   "lure": 2,
+   "path": "/srv/grader/export",
+   "description": "Export folder of the department programming grader. Has: score sheets and job logs. Best for: data thieves.",
+   "protocol": "shell"
+  },
+  {
+   "id": "uni-sh-grader-scores",
+   "kind": "file",
+   "category": "data",
+   "lure": 3,
+   "path": "/srv/grader/export/scores_ds_{{date:-4}}.csv",
+   "description": "Score sheet exported by the grader. Has: student IDs, names, emails, lab and exam scores. End of trail. Best for: data thieves.",
+   "body_lines": [
+    "student_id,name_th,email,lab1,lab2,midterm,final,total,grade",
+    "6{{secret:int:6:7:gsy1}}1012{{secret:int:1000:9999:gsid1}},{{person:2221:first_th}} {{person:2221:last_th}},6{{secret:int:6:7:gsy1}}1012{{secret:int:1000:9999:gsid1}}@{{org.domain}},{{secret:int:3:10:gl11}},{{secret:int:2:10:gl21}},{{secret:int:10:30:gm1}},{{secret:int:12:40:gf1}},{{secret:int:35:92:gt1}},B",
+    "6{{secret:int:6:7:gsy2}}1012{{secret:int:1000:9999:gsid2}},{{person:2222:first_th}} {{person:2222:last_th}},6{{secret:int:6:7:gsy2}}1012{{secret:int:1000:9999:gsid2}}@{{org.domain}},{{secret:int:3:10:gl12}},{{secret:int:2:10:gl22}},{{secret:int:10:30:gm2}},{{secret:int:12:40:gf2}},{{secret:int:35:92:gt2}},C+",
+    "6{{secret:int:6:7:gsy3}}1012{{secret:int:1000:9999:gsid3}},{{person:2223:first_th}} {{person:2223:last_th}},6{{secret:int:6:7:gsy3}}1012{{secret:int:1000:9999:gsid3}}@{{org.domain}},{{secret:int:3:10:gl13}},{{secret:int:2:10:gl23}},{{secret:int:10:30:gm3}},{{secret:int:12:40:gf3}},{{secret:int:35:92:gt3}},A",
+    "6{{secret:int:6:7:gsy4}}1012{{secret:int:1000:9999:gsid4}},{{person:2224:first_th}} {{person:2224:last_th}},6{{secret:int:6:7:gsy4}}1012{{secret:int:1000:9999:gsid4}}@{{org.domain}},{{secret:int:3:10:gl14}},{{secret:int:2:10:gl24}},{{secret:int:10:30:gm4}},{{secret:int:12:40:gf4}},{{secret:int:35:92:gt4}},D",
+    "6{{secret:int:6:7:gsy5}}1012{{secret:int:1000:9999:gsid5}},{{person:2225:first_th}} {{person:2225:last_th}},6{{secret:int:6:7:gsy5}}1012{{secret:int:1000:9999:gsid5}}@{{org.domain}},{{secret:int:3:10:gl15}},{{secret:int:2:10:gl25}},{{secret:int:10:30:gm5}},{{secret:int:12:40:gf5}},{{secret:int:35:92:gt5}},B+",
+    "6{{secret:int:6:7:gsy6}}1012{{secret:int:1000:9999:gsid6}},{{person:2226:first_th}} {{person:2226:last_th}},6{{secret:int:6:7:gsy6}}1012{{secret:int:1000:9999:gsid6}}@{{org.domain}},{{secret:int:3:10:gl16}},{{secret:int:2:10:gl26}},{{secret:int:10:30:gm6}},{{secret:int:12:40:gf6}},{{secret:int:35:92:gt6}},C",
+    "6{{secret:int:6:7:gsy7}}1012{{secret:int:1000:9999:gsid7}},{{person:2227:first_th}} {{person:2227:last_th}},6{{secret:int:6:7:gsy7}}1012{{secret:int:1000:9999:gsid7}}@{{org.domain}},{{secret:int:3:10:gl17}},{{secret:int:2:10:gl27}},{{secret:int:10:30:gm7}},{{secret:int:12:40:gf7}},{{secret:int:35:92:gt7}},F",
+    "6{{secret:int:6:7:gsy8}}1012{{secret:int:1000:9999:gsid8}},{{person:2228:first_th}} {{person:2228:last_th}},6{{secret:int:6:7:gsy8}}1012{{secret:int:1000:9999:gsid8}}@{{org.domain}},{{secret:int:3:10:gl18}},{{secret:int:2:10:gl28}},{{secret:int:10:30:gm8}},{{secret:int:12:40:gf8}},{{secret:int:35:92:gt8}},B",
+    "6{{secret:int:6:7:gsy9}}1012{{secret:int:1000:9999:gsid9}},{{person:2229:first_th}} {{person:2229:last_th}},6{{secret:int:6:7:gsy9}}1012{{secret:int:1000:9999:gsid9}}@{{org.domain}},{{secret:int:3:10:gl19}},{{secret:int:2:10:gl29}},{{secret:int:10:30:gm9}},{{secret:int:12:40:gf9}},{{secret:int:35:92:gt9}},C+",
+    "6{{secret:int:6:7:gsy10}}1012{{secret:int:1000:9999:gsid10}},{{person:2230:first_th}} {{person:2230:last_th}},6{{secret:int:6:7:gsy10}}1012{{secret:int:1000:9999:gsid10}}@{{org.domain}},{{secret:int:3:10:gl110}},{{secret:int:2:10:gl210}},{{secret:int:10:30:gm10}},{{secret:int:12:40:gf10}},{{secret:int:35:92:gt10}},A"
+   ],
    "protocol": "shell"
   }
  ]
